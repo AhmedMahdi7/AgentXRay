@@ -29,3 +29,5 @@ node_modules/
 # Data
 *.db
 *.sqlite3
+logs/
+sandbox/agent/
