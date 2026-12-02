@@ -1,10 +1,23 @@
-from fastapi import FastAPI, Depends, HTTPException, Query
+from fastapi import (
+    FastAPI,
+    Depends,
+    HTTPException,
+    Query,
+    BackgroundTasks
+)
 from sqlalchemy.orm import Session
 
 from database import SessionLocal
-from schemas import ReportSchema, AnalysisRequest
+from schemas import (
+    ReportSchema,
+    AnalysisRequest,
+    AnalysisJobCreated,
+    AnalysisJobStatus
+)
 from pipeline import AnalysisPipeline, PipelineError
+from analysis_tasks import run_analysis_task
 import crud
+
 
 app = FastAPI(title="AgentXRay Backend")
 
@@ -15,6 +28,10 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+def get_session_factory():
+    return SessionLocal
 
 
 @app.get("/")
@@ -75,7 +92,7 @@ def get_findings(report_id: int, db: Session = Depends(get_db)):
     if report is None:
         raise HTTPException(status_code=404, detail="Report not found")
 
-    return crud.get_findings(db, report_id) 
+    return crud.get_findings(db, report_id)
 
 def get_pipeline() -> AnalysisPipeline:
     raise HTTPException(
@@ -105,4 +122,59 @@ def analyze(
         "message": "Analysis completed successfully",
         "report_id": saved_report.id,
         "findings_count": saved_report.findings_count
+    }
+
+
+@app.post(
+    "/analysis-jobs",
+    status_code=202,
+    response_model=AnalysisJobCreated
+)
+def start_analysis_job(
+    data: AnalysisRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    pipeline: AnalysisPipeline = Depends(get_pipeline),
+    session_factory=Depends(get_session_factory)
+):
+    job = crud.create_analysis_job(db)
+
+    background_tasks.add_task(
+        run_analysis_task,
+        job.id,
+        data.source_code,
+        pipeline,
+        session_factory
+    )
+
+    return {
+        "job_id": job.id,
+        "status": "PENDING"
+    }
+
+
+@app.get(
+    "/analysis-jobs/{job_id}",
+    response_model=AnalysisJobStatus
+)
+def get_analysis_job_status(
+    job_id: str,
+    db: Session = Depends(get_db)
+):
+    job = crud.get_analysis_job(db, job_id)
+
+    if job is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Analysis job not found"
+        )
+
+    return {
+        "job_id": job.id,
+        "status": job.status,
+        "report_id": job.report_id,
+        "error_message": job.error_message,
+        "created_at": job.created_at,
+        "started_at": job.started_at,
+        "completed_at": job.completed_at
     }

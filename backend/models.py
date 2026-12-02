@@ -72,4 +72,45 @@ class Finding(Base):
     report = relationship(
         "Report",
         back_populates="findings"
-    ) 
+    )
+
+class AnalysisJob(Base):
+    __tablename__ = "analysis_jobs"
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('PENDING', 'RUNNING', 'COMPLETED', 'FAILED')"
+        ),
+    )
+
+    id = Column(String(36), primary_key=True)
+
+    status = Column(
+        String,
+        nullable=False,
+        default="PENDING"
+    )
+
+    report_id = Column(
+        Integer,
+        ForeignKey("reports.id", ondelete="SET NULL"),
+        nullable=True
+    )
+
+    error_message = Column(Text, nullable=True)
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False
+    )
+
+    started_at = Column(
+        DateTime(timezone=True),
+        nullable=True
+    )
+
+    completed_at = Column(
+        DateTime(timezone=True),
+        nullable=True
+    )

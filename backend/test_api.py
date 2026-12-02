@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
 from database import Base, get_test_engine
-from main import app, get_db
+from main import app, get_db, get_session_factory
 
 
 @pytest.fixture
@@ -31,11 +31,16 @@ def client():
 
         app.dependency_overrides[get_db] = override_get_db
 
+        app.dependency_overrides[get_session_factory] = (
+            lambda: TestSessionLocal
+        )
+
         with TestClient(app) as test_client:
             yield test_client
 
     finally:
         app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_session_factory, None)
         test_engine.dispose()
 
 
@@ -109,7 +114,7 @@ def test_create_report(client, sample_data):
 
     findings = client.get(f"/reports/{report_id}/findings")
     assert findings.status_code == 200
-    assert len(findings.json()) == sample_data["findings_count"] 
+    assert len(findings.json()) == sample_data["findings_count"]
 
 def test_analyze_success(client, sample_data):
     from unittest.mock import Mock
@@ -163,7 +168,7 @@ def test_analyze_not_configured(client):
     assert response.status_code == 503
     assert response.json()["detail"] == (
         "Analysis pipeline is not configured yet"
-    )  
+    )
 
 def test_analyze_pipeline_failure(client):
     from unittest.mock import Mock
@@ -194,7 +199,7 @@ def test_analyze_pipeline_failure(client):
         llm.assert_not_called()
 
     finally:
-        app.dependency_overrides.pop(get_pipeline, None) 
+        app.dependency_overrides.pop(get_pipeline, None)
 
 @pytest.mark.parametrize("payload", [
     {},
@@ -217,4 +222,222 @@ def test_analyze_invalid_input(client, payload):
         pipeline.run.assert_not_called()
 
     finally:
-        app.dependency_overrides.pop(get_pipeline, None) 
+        app.dependency_overrides.pop(get_pipeline, None)
+
+
+def test_background_analysis_success(client, sample_data):
+    from unittest.mock import Mock
+    from main import get_pipeline
+    from pipeline import AnalysisPipeline
+
+    analyzer = Mock(
+        return_value={"nodes": [], "relationships": []}
+    )
+    engine = Mock(return_value={"findings": []})
+    llm = Mock(return_value=sample_data)
+
+    pipeline = AnalysisPipeline(analyzer, engine, llm)
+
+    app.dependency_overrides[get_pipeline] = lambda: pipeline
+
+    try:
+        response = client.post(
+            "/analysis-jobs",
+            json={"source_code": "print('Hello')"}
+        )
+
+        assert response.status_code == 202
+
+        result = response.json()
+        assert result["status"] == "PENDING"
+
+        job_id = result["job_id"]
+
+        status = client.get(f"/analysis-jobs/{job_id}")
+
+        assert status.status_code == 200
+
+        job = status.json()
+
+        assert job["status"] == "COMPLETED"
+        assert job["report_id"] is not None
+        assert job["error_message"] is None
+        assert job["started_at"] is not None
+        assert job["completed_at"] is not None
+
+        report_id = job["report_id"]
+
+        saved = client.get(f"/reports/{report_id}")
+
+        assert saved.status_code == 200
+        assert saved.json() == sample_data
+
+        analyzer.assert_called_once_with("print('Hello')")
+        engine.assert_called_once_with(analyzer.return_value)
+        llm.assert_called_once_with(engine.return_value)
+
+    finally:
+        app.dependency_overrides.pop(get_pipeline, None)
+
+
+def test_background_analysis_failure(client):
+    from unittest.mock import Mock
+    from main import get_pipeline
+    from pipeline import AnalysisPipeline
+
+    analyzer = Mock(
+        side_effect=RuntimeError("Analyzer failed")
+    )
+    engine = Mock()
+    llm = Mock()
+
+    pipeline = AnalysisPipeline(analyzer, engine, llm)
+
+    app.dependency_overrides[get_pipeline] = lambda: pipeline
+
+    try:
+        response = client.post(
+            "/analysis-jobs",
+            json={"source_code": "print('Hello')"}
+        )
+
+        assert response.status_code == 202
+
+        job_id = response.json()["job_id"]
+
+        status = client.get(f"/analysis-jobs/{job_id}")
+
+        assert status.status_code == 200
+
+        job = status.json()
+
+        assert job["status"] == "FAILED"
+        assert job["report_id"] is None
+        assert job["error_message"] == (
+            "Analysis failed at stage: static_analyzer"
+        )
+        assert job["started_at"] is not None
+        assert job["completed_at"] is not None
+
+        analyzer.assert_called_once()
+        engine.assert_not_called()
+        llm.assert_not_called()
+
+    finally:
+        app.dependency_overrides.pop(get_pipeline, None)
+
+
+def test_background_analysis_atomic_transaction(
+    client, sample_data, monkeypatch
+):
+    from unittest.mock import Mock
+    from main import get_pipeline
+    from pipeline import AnalysisPipeline
+    import crud
+
+    analyzer = Mock(
+        return_value={"nodes": [], "relationships": []}
+    )
+    engine = Mock(return_value={"findings": []})
+    llm = Mock(return_value=sample_data)
+
+    pipeline = AnalysisPipeline(analyzer, engine, llm)
+
+    original_update = crud.update_analysis_job
+    captured = {}
+
+    def failing_update(db, job_id, status, **kwargs):
+        if status == "COMPLETED":
+            captured["report_id"] = kwargs["report_id"]
+            raise RuntimeError("Simulated database failure")
+
+        return original_update(
+            db, job_id, status, **kwargs
+        )
+
+    monkeypatch.setattr(
+        crud,
+        "update_analysis_job",
+        failing_update
+    )
+
+    app.dependency_overrides[get_pipeline] = lambda: pipeline
+
+    try:
+        response = client.post(
+            "/analysis-jobs",
+            json={"source_code": "print('Hello')"}
+        )
+
+        assert response.status_code == 202
+
+        job_id = response.json()["job_id"]
+
+        response = client.get(f"/analysis-jobs/{job_id}")
+        assert response.status_code == 200
+
+        job = response.json()
+
+        assert job["status"] == "FAILED"
+        assert job["report_id"] is None
+        assert job["error_message"] == "Internal analysis error"
+
+        report_id = captured["report_id"]
+
+        saved = client.get(f"/reports/{report_id}")
+        assert saved.status_code == 404
+
+    finally:
+        app.dependency_overrides.pop(get_pipeline, None)
+
+
+def test_background_analysis_job_not_found(client):
+    response = client.get(
+        "/analysis-jobs/00000000-0000-0000-0000-000000000000"
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Analysis job not found"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"source_code": ""},
+        {"source_code": "   "},
+        {"source_code": 123},
+        {"source_code": "a" * 100001},
+    ]
+)
+def test_background_analysis_invalid_input(client, payload):
+    from unittest.mock import Mock
+    from main import get_pipeline
+
+    pipeline = Mock()
+
+    app.dependency_overrides[get_pipeline] = lambda: pipeline
+
+    try:
+        response = client.post(
+            "/analysis-jobs",
+            json=payload
+        )
+
+        assert response.status_code == 422
+        pipeline.run.assert_not_called()
+
+    finally:
+        app.dependency_overrides.pop(get_pipeline, None)
+
+
+def test_background_analysis_not_configured(client):
+    response = client.post(
+        "/analysis-jobs",
+        json={"source_code": "print('Hello')"}
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == (
+        "Analysis pipeline is not configured yet"
+    )

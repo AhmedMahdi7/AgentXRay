@@ -1,3 +1,4 @@
+
 # AgentXRay Backend
 
 ## Overview
@@ -6,10 +7,12 @@ The backend of AgentXRay provides REST API services
 for receiving, validating, storing, and retrieving
 AI Agent security assessment reports and findings.
 
-It also provides an analysis orchestration pipeline
+It provides an analysis orchestration pipeline
 designed to coordinate the Static Analyzer,
-Security Engine, and Security LLM as a unified
-analysis workflow.
+Security Engine, and Security LLM.
+
+The backend supports both synchronous analysis
+and background analysis with job status tracking.
 
 ## Technologies
 
@@ -30,11 +33,14 @@ analysis workflow.
 - schemas.py: Data validation schemas.
 - crud.py: Database operations.
 - pipeline.py: Analysis pipeline orchestration.
+- analysis_tasks.py: Background analysis execution.
+- security_llm_adapter.py: Security LLM integration adapter.
 - samples/: Sample JSON security reports.
 - validate_samples.py: Sample validation.
-- test_storage.py: Automated database storage and retrieval test.
+- test_storage.py: Database storage tests.
 - test_api.py: Automated API tests.
-- test_pipeline.py: Automated analysis pipeline tests.
+- test_pipeline.py: Analysis pipeline tests.
+- test_security_llm_adapter.py: Security LLM adapter tests.
 - requirements.txt: Project dependencies.
 - .env: Local environment configuration.
 - .env.example: Environment configuration template.
@@ -62,8 +68,8 @@ Create two PostgreSQL databases:
 - agentxray: Main application database.
 - agentxray_test: Dedicated testing database.
 
-Create a .env file in the project root using
-.env.example as a template:
+Create a .env file in the backend directory
+using .env.example as a template:
 
 ```env
 DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@localhost:5432/agentxray
@@ -73,16 +79,32 @@ TEST_DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@localhost:5432/agentxray_t
 Replace YOUR_PASSWORD with your local PostgreSQL
 password in the .env file only.
 
-Never commit the .env file or database credentials.
+Never commit the .env file, database credentials,
+or API keys.
 
 Create the main database tables:
 
 ```powershell
-python -c "from database import Base, engine; import models; Base.metadata.create_all(bind=engine)"
+python -c "from database import Base, engine; import models; assert engine.url.database == 'agentxray'; Base.metadata.create_all(bind=engine)"
+```
+
+For existing installations, create the analysis
+jobs table if it does not already exist:
+
+```powershell
+python -c "from database import engine; from models import AnalysisJob; assert engine.url.database == 'agentxray'; AnalysisJob.__table__.create(bind=engine, checkfirst=True)"
 ```
 
 Test database tables are created automatically
-when the automated tests are executed.
+when the automated database tests are executed.
+
+### Database Tables
+
+| Table | Description |
+|-------|-------------|
+| reports | Stores security assessment reports |
+| findings | Stores individual security findings |
+| analysis_jobs | Tracks background analysis operations |
 
 ## Running the Backend
 
@@ -106,7 +128,9 @@ http://127.0.0.1:8000/docs
 | GET | /reports | Retrieve reports with pagination |
 | GET | /reports/{report_id} | Retrieve a specific report |
 | GET | /reports/{report_id}/findings | Retrieve report findings |
-| POST | /analyze | Start the unified analysis workflow |
+| POST | /analyze | Execute synchronous analysis |
+| POST | /analysis-jobs | Start background analysis |
+| GET | /analysis-jobs/{job_id} | Retrieve analysis job status |
 
 ## Analysis Pipeline
 
@@ -119,7 +143,7 @@ stages through a unified workflow.
 Frontend
     |
     v
-Backend API (POST /analyze)
+Backend API
     |
     v
 Static Analyzer
@@ -156,7 +180,27 @@ have been tested using mock components.
 Integration with the actual analysis components
 is still pending.
 
-## Analysis API
+## Security LLM Adapter
+
+The SecurityLLMAdapter is designed to enrich
+individual security findings with AI-generated
+security explanations.
+
+The adapter supports:
+
+- Prompt generation.
+- LLM invocation.
+- Response parsing.
+- AI explanation validation.
+- Rejection of invalid or empty responses.
+- Rejection of known parser fallback responses.
+- Preservation of the original input report.
+
+The adapter has been tested using mock components.
+Live LLM integration and dynamic sandbox integration
+are still pending.
+
+## Synchronous Analysis API
 
 ### Request
 
@@ -169,6 +213,9 @@ POST /analyze
 ```
 
 ### Input Validation
+
+The following validation rules apply to both
+synchronous and background analysis requests:
 
 - Source code is required.
 - Source code must be a string.
@@ -198,33 +245,164 @@ the stored analysis report.
 
 | Status Code | Description |
 |-------------|-------------|
-| 422 | Invalid analysis request when the pipeline dependency is available |
+| 422 | Invalid request when the pipeline dependency is available |
 | 500 | Analysis stage or report validation failure |
 | 503 | Analysis pipeline is not configured |
 
-The /analyze endpoint currently returns HTTP 503
-for valid requests until the actual pipeline
-components are configured.
+## Background Analysis API
+
+Background analysis allows the frontend to submit
+an analysis request without waiting for the entire
+analysis workflow to finish.
+
+The implementation uses FastAPI BackgroundTasks
+and a separate database session for task execution.
+
+### Start an Analysis Job
+
+POST /analysis-jobs
+
+Request:
+
+```json
+{
+    "source_code": "print('Hello')"
+}
+```
+
+Response: HTTP 202 Accepted
+
+```json
+{
+    "job_id": "550e8400-e29b-41d4-a716-446655440000",
+    "status": "PENDING"
+}
+```
+
+The job ID is generated automatically.
+
+### Retrieve Job Status
+
+GET /analysis-jobs/{job_id}
+
+Example response: HTTP 200 OK
+
+```json
+{
+    "job_id": "550e8400-e29b-41d4-a716-446655440000",
+    "status": "COMPLETED",
+    "report_id": 1,
+    "error_message": null,
+    "created_at": "2026-12-02T18:00:00Z",
+    "started_at": "2026-12-02T18:00:01Z",
+    "completed_at": "2026-12-02T18:00:15Z"
+}
+```
+
+The values above are illustrative examples.
+
+### Job Status Values
+
+| Status | Description |
+|--------|-------------|
+| PENDING | Job created and awaiting execution |
+| RUNNING | Analysis is in progress |
+| COMPLETED | Analysis completed and report stored |
+| FAILED | Analysis failed |
+
+### Job Lifecycle
+
+```text
+PENDING
+    |
+    v
+RUNNING
+    |
+    +------> COMPLETED
+    |
+    +------> FAILED
+```
+
+### Frontend Integration Workflow
+
+1. Submit source code using POST /analysis-jobs.
+2. Receive and store the returned job_id.
+3. Poll GET /analysis-jobs/{job_id}.
+4. Continue polling while the status is PENDING or RUNNING.
+5. If COMPLETED, retrieve the report using report_id.
+6. If FAILED, display the returned error_message.
+7. Stop polling when a terminal status is reached.
+
+Retrieve the completed report using:
+
+GET /reports/{report_id}
+
+Retrieve its findings using:
+
+GET /reports/{report_id}/findings
+
+### Error Handling
+
+| Status Code | Description |
+|-------------|-------------|
+| 404 | Requested analysis job does not exist |
+| 422 | Invalid request when the pipeline dependency is available |
+| 503 | Analysis pipeline is not configured |
+
+Failures occurring during background execution
+are recorded in the job status as FAILED.
+
+A successfully retrieved failed job returns
+HTTP 200 with its failure status and error message.
+
+### Database Transaction Handling
+
+Report storage and the final COMPLETED job update
+are performed within the same database transaction.
+
+If an error occurs before the transaction is
+committed, the backend rolls back the transaction
+and attempts to mark the job as FAILED.
+
+The rollback behavior has been verified using
+a simulated failure before transaction commit.
+
+### Current Limitations
+
+- Background tasks execute within the application process.
+- Jobs are not guaranteed to resume after a server restart.
+- No external persistent task queue is implemented.
+- Job status is retrieved through polling, not WebSockets.
+- Actual server responsiveness under load has not been verified.
+- Full database outage recovery has not been verified.
+- Authentication and job-level access control are not implemented.
+- Actual analysis component integration is pending.
+- Docker-based dynamic sandbox execution has not been verified.
+
+Both analysis submission endpoints currently return
+HTTP 503 for valid requests until the actual
+analysis pipeline components are configured.
 
 ## Testing
 
 Run all automated tests:
 
 ```powershell
-python -m pytest -v
+python -m pytest -v .
 ```
 
 Alternatively, run tests directly using the
 virtual environment Python interpreter:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -v
+.\.venv\Scripts\python.exe -m pytest -v .
 ```
 
 ### Test Database Isolation
 
-- Automated database tests use the dedicated agentxray_test database.
+- Automated database tests use agentxray_test.
 - FastAPI dependency overrides redirect API database sessions.
+- Background tasks use an overridden test session factory.
 - Storage tests use a separate SQLAlchemy session.
 - Safety checks reject unsafe test database configurations.
 - Required sample reports are created automatically.
@@ -237,40 +415,58 @@ virtual environment Python interpreter:
 - Findings retrieval.
 - Report-not-found handling.
 - Invalid report rejection.
-- Successful analysis workflow using mock components.
+- Successful synchronous analysis.
 - Unconfigured pipeline handling.
 - Analysis pipeline failure handling.
 - Invalid analysis input rejection.
+- Successful background analysis.
+- Background analysis failure handling.
+- Atomic transaction rollback.
+- Analysis job-not-found handling.
+- Invalid background analysis input rejection.
+- Unconfigured background pipeline handling.
 
 ### Pipeline Testing
 
-- Successful execution of the analysis stages.
+- Successful execution of analysis stages.
 - Static Analyzer failure handling.
 - Security Engine failure handling.
 - Security LLM failure handling.
 - Invalid final report rejection.
 
+### Security LLM Adapter Testing
+
+- Successful finding enrichment.
+- Original report preservation.
+- Empty findings handling.
+- Invalid LLM response rejection.
+- LLM failure handling.
+- Parser fallback rejection.
+- Empty response rejection.
+
 ### Latest Test Results
 
 | Test Category | Passed | Failed |
 |---------------|--------|--------|
-| API Tests | 16 | 0 |
+| API Tests | 26 | 0 |
 | Pipeline Tests | 5 | 0 |
+| Security LLM Adapter Tests | 7 | 0 |
 | Storage Tests | 1 | 0 |
-| Total | 22 | 0 |
+| Total | 39 | 0 |
 
-- Total tests: 22
-- Passed: 22
+- Total tests: 39
+- Passed: 39
 - Failed: 0
 - Success rate: 100%
 - Deprecation warnings: 2
-- Execution time: 2.70 seconds
+- Execution time: 2.36 seconds
 
 The warnings are related to dependency deprecations
 and did not cause test failures.
 
 The successful tests verify the implemented backend
-functionality and mocked analysis workflow.
+functionality and mocked analysis workflows.
+
 They do not represent full end-to-end testing
 with the actual analysis components.
 
@@ -282,32 +478,52 @@ During the previous database isolation verification:
 - The main database findings count remained unchanged at 22.
 - Test database isolation was verified through pgAdmin.
 
-Note: Test reports are retained in the testing database
+Test reports are retained in the testing database
 and may accumulate after repeated test runs.
+
+### Main Database Verification
+
+The main database was checked before and after
+creating the analysis_jobs table.
+
+| Table | Before | After |
+|-------|--------|-------|
+| reports | 3 | 3 |
+| findings | 22 | 22 |
+| analysis_jobs | Not created | 0 |
+
+The new table was created successfully.
+The existing report and finding counts remained unchanged.
 
 ## Current Status
 
-- Backend implementation completed for core report operations.
+- Core backend report operations implemented.
 - PostgreSQL connection established.
 - JSON report validation implemented.
 - Report and findings storage implemented.
 - REST API endpoints implemented.
 - Dedicated test database configured.
-- API and storage tests isolated from the main database.
 - Test database isolation verified.
 - Analysis pipeline orchestration implemented.
-- Unified analysis API endpoint implemented.
-- Analysis request validation implemented.
-- Pipeline error handling implemented.
-- Mock-based analysis workflow tested successfully.
-- All 22 automated tests passed.
+- Synchronous analysis API implemented.
+- Security LLM adapter implemented and mock-tested.
+- Background analysis API implemented.
+- Analysis job status tracking implemented.
+- Atomic transaction rollback tested.
+- Main database analysis jobs table created.
+- All 39 automated tests passed.
 
 ## Remaining Work
 
 - Integration with the actual Static Analyzer.
 - Integration with the actual Security Engine.
 - Integration with the actual Security LLM.
+- Dynamic sandbox integration and Docker verification.
 - Verification of data contracts between components.
-- Configuration of the production analysis pipeline.
+- Configuration of the actual analysis pipeline.
+- Secure API key configuration.
+- Authentication and access control.
 - Frontend integration.
 - End-to-end integration testing.
+- Evaluation of persistent background job execution.
+- Production readiness and security testing.

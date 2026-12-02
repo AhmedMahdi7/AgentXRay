@@ -1,10 +1,17 @@
+from datetime import datetime, timezone
+from uuid import uuid4
+
 from sqlalchemy.orm import Session
 
-from models import Report, Finding
+from models import Report, Finding, AnalysisJob
 from schemas import ReportSchema
 
 
-def create_report(db: Session, data: ReportSchema):
+def create_report(
+    db: Session,
+    data: ReportSchema,
+    commit: bool = True
+):
     report = Report(
         report_version=data.report_version,
         analysis_complete=data.analysis_complete,
@@ -32,12 +39,17 @@ def create_report(db: Session, data: ReportSchema):
 
     try:
         db.add(report)
-        db.commit()
+
+        if commit:
+            db.commit()
+        else:
+            db.flush()
+
+        db.refresh(report)
+
     except Exception:
         db.rollback()
         raise
-
-    db.refresh(report)
 
     return report
 
@@ -61,4 +73,59 @@ def get_report(db: Session, report_id: int):
 def get_findings(db: Session, report_id: int):
     return db.query(Finding).filter(
         Finding.report_id == report_id
-    ).order_by(Finding.id).all() 
+    ).order_by(Finding.id).all()
+
+
+def create_analysis_job(db: Session):
+    job = AnalysisJob(
+        id=str(uuid4()),
+        status="PENDING"
+    )
+
+    try:
+        db.add(job)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    db.refresh(job)
+    return job
+
+
+def get_analysis_job(db: Session, job_id: str):
+    return db.query(AnalysisJob).filter(
+        AnalysisJob.id == job_id
+    ).first()
+
+
+def update_analysis_job(
+    db: Session,
+    job_id: str,
+    status: str,
+    report_id: int | None = None,
+    error_message: str | None = None
+):
+    job = get_analysis_job(db, job_id)
+
+    if job is None:
+        raise ValueError("Analysis job not found")
+
+    job.status = status
+    job.report_id = report_id
+    job.error_message = error_message
+
+    if status == "RUNNING":
+        job.started_at = datetime.now(timezone.utc)
+
+    if status in ("COMPLETED", "FAILED"):
+        job.completed_at = datetime.now(timezone.utc)
+
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    db.refresh(job)
+    return job

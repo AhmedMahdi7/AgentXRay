@@ -1,4 +1,5 @@
-from typing import Any
+from typing import Any, Literal
+from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
@@ -50,3 +51,22 @@ class AnalysisRequest(BaseModel):
             raise ValueError("Source code cannot be empty")
 
         return self
+
+class AnalysisJobCreated(BaseModel):
+    job_id: str
+    status: Literal["PENDING"]
+
+
+class AnalysisJobStatus(BaseModel):
+    job_id: str
+    status: Literal[
+        "PENDING",
+        "RUNNING",
+        "COMPLETED",
+        "FAILED"
+    ]
+    report_id: int | None = None
+    error_message: str | None = None
+    created_at: datetime
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
