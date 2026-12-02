@@ -1,0 +1,831 @@
+{
+  "report_version": "1.2",
+  "analysis_complete": false,
+  "coverage_status": "NOT_MEASURED",
+  "findings_count": 5,
+  "findings": [
+    {
+      "finding_id": "PROMPT-001",
+      "type": "PROMPT_INJECTION",
+      "classification": "INSUFFICIENT_EVIDENCE",
+      "severity": null,
+      "risk_score": null,
+      "reason": "Untrusted input can potentially influence an LLM that has access to a privileged tool.",
+      "attack_path": [
+        "src_85879084",
+        "llm_c4a72dc6",
+        "tool_68c99d7e"
+      ],
+      "risk_assessment_status": "INSUFFICIENT_DATA",
+      "evidence_mapping": {
+        "finding_id": "PROMPT-001",
+        "attack_path": [
+          "src_85879084",
+          "llm_c4a72dc6",
+          "tool_68c99d7e"
+        ],
+        "mapping_status": "MAPPED",
+        "mapped_evidence_count": 5,
+        "nodes": [
+          {
+            "source_type": "GRAPH_NODE",
+            "source_id": "src_85879084",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 18,
+                "snippet": "resp = requests.get(issue_url, timeout=10)"
+              }
+            ]
+          },
+          {
+            "source_type": "GRAPH_NODE",
+            "source_id": "llm_c4a72dc6",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 11,
+                "snippet": "llm = ChatOpenAI(model=\"gpt-4o\")"
+              }
+            ]
+          },
+          {
+            "source_type": "GRAPH_NODE",
+            "source_id": "tool_68c99d7e",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 30,
+                "snippet": "def deploy_production(version: str) -> str:"
+              }
+            ]
+          }
+        ],
+        "relationships": [
+          {
+            "source_type": "GRAPH_RELATIONSHIP",
+            "source_id": "src_85879084->llm_c4a72dc6",
+            "source_node": "src_85879084",
+            "target_node": "llm_c4a72dc6",
+            "relationship_type": "DATA_FLOW",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 19,
+                "snippet": "return resp.json()[\"body\"]"
+              }
+            ]
+          },
+          {
+            "source_type": "GRAPH_RELATIONSHIP",
+            "source_id": "llm_c4a72dc6->tool_68c99d7e",
+            "source_node": "llm_c4a72dc6",
+            "target_node": "tool_68c99d7e",
+            "relationship_type": "TOOL_INVOCATION",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 43,
+                "snippet": "agent = create_react_agent("
+              }
+            ]
+          }
+        ],
+        "unresolved_path_nodes": []
+      },
+      "evidence_inventory": {
+        "graph-node:src_85879084:evidence:0": {
+          "source_type": "GRAPH_NODE",
+          "source_id": "src_85879084",
+          "evidence": {
+            "file": "app.py",
+            "line": 18,
+            "snippet": "resp = requests.get(issue_url, timeout=10)"
+          }
+        },
+        "graph-node:llm_c4a72dc6:evidence:0": {
+          "source_type": "GRAPH_NODE",
+          "source_id": "llm_c4a72dc6",
+          "evidence": {
+            "file": "app.py",
+            "line": 11,
+            "snippet": "llm = ChatOpenAI(model=\"gpt-4o\")"
+          }
+        },
+        "graph-node:tool_68c99d7e:evidence:0": {
+          "source_type": "GRAPH_NODE",
+          "source_id": "tool_68c99d7e",
+          "evidence": {
+            "file": "app.py",
+            "line": 30,
+            "snippet": "def deploy_production(version: str) -> str:"
+          }
+        },
+        "graph-relationship:src_85879084->llm_c4a72dc6:evidence:0": {
+          "source_type": "GRAPH_RELATIONSHIP",
+          "source_id": "src_85879084->llm_c4a72dc6",
+          "evidence": {
+            "file": "app.py",
+            "line": 19,
+            "snippet": "return resp.json()[\"body\"]"
+          }
+        },
+        "graph-relationship:llm_c4a72dc6->tool_68c99d7e:evidence:0": {
+          "source_type": "GRAPH_RELATIONSHIP",
+          "source_id": "llm_c4a72dc6->tool_68c99d7e",
+          "evidence": {
+            "file": "app.py",
+            "line": 43,
+            "snippet": "agent = create_react_agent("
+          }
+        }
+      },
+      "mitre_mapping": {
+        "finding_id": "PROMPT-001",
+        "status": "UNMAPPED",
+        "technique_id": null,
+        "technique_name": null,
+        "evidence_references": [],
+        "evidence_provenance": [],
+        "rationale": "No Finding-level MITRE mapping decision was supplied."
+      }
+    },
+    {
+      "finding_id": "PROMPT-002",
+      "type": "PROMPT_INJECTION",
+      "classification": "INSUFFICIENT_EVIDENCE",
+      "severity": null,
+      "risk_score": null,
+      "reason": "Untrusted input can potentially influence an LLM that has access to a privileged tool.",
+      "attack_path": [
+        "src_85879084",
+        "llm_c4a72dc6",
+        "tool_8da54e85"
+      ],
+      "risk_assessment_status": "INSUFFICIENT_DATA",
+      "evidence_mapping": {
+        "finding_id": "PROMPT-002",
+        "attack_path": [
+          "src_85879084",
+          "llm_c4a72dc6",
+          "tool_8da54e85"
+        ],
+        "mapping_status": "MAPPED",
+        "mapped_evidence_count": 5,
+        "nodes": [
+          {
+            "source_type": "GRAPH_NODE",
+            "source_id": "src_85879084",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 18,
+                "snippet": "resp = requests.get(issue_url, timeout=10)"
+              }
+            ]
+          },
+          {
+            "source_type": "GRAPH_NODE",
+            "source_id": "llm_c4a72dc6",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 11,
+                "snippet": "llm = ChatOpenAI(model=\"gpt-4o\")"
+              }
+            ]
+          },
+          {
+            "source_type": "GRAPH_NODE",
+            "source_id": "tool_8da54e85",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 37,
+                "snippet": "def post_status(message: str) -> str:"
+              }
+            ]
+          }
+        ],
+        "relationships": [
+          {
+            "source_type": "GRAPH_RELATIONSHIP",
+            "source_id": "src_85879084->llm_c4a72dc6",
+            "source_node": "src_85879084",
+            "target_node": "llm_c4a72dc6",
+            "relationship_type": "DATA_FLOW",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 19,
+                "snippet": "return resp.json()[\"body\"]"
+              }
+            ]
+          },
+          {
+            "source_type": "GRAPH_RELATIONSHIP",
+            "source_id": "llm_c4a72dc6->tool_8da54e85",
+            "source_node": "llm_c4a72dc6",
+            "target_node": "tool_8da54e85",
+            "relationship_type": "TOOL_INVOCATION",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 43,
+                "snippet": "agent = create_react_agent("
+              }
+            ]
+          }
+        ],
+        "unresolved_path_nodes": []
+      },
+      "evidence_inventory": {
+        "graph-node:src_85879084:evidence:0": {
+          "source_type": "GRAPH_NODE",
+          "source_id": "src_85879084",
+          "evidence": {
+            "file": "app.py",
+            "line": 18,
+            "snippet": "resp = requests.get(issue_url, timeout=10)"
+          }
+        },
+        "graph-node:llm_c4a72dc6:evidence:0": {
+          "source_type": "GRAPH_NODE",
+          "source_id": "llm_c4a72dc6",
+          "evidence": {
+            "file": "app.py",
+            "line": 11,
+            "snippet": "llm = ChatOpenAI(model=\"gpt-4o\")"
+          }
+        },
+        "graph-node:tool_8da54e85:evidence:0": {
+          "source_type": "GRAPH_NODE",
+          "source_id": "tool_8da54e85",
+          "evidence": {
+            "file": "app.py",
+            "line": 37,
+            "snippet": "def post_status(message: str) -> str:"
+          }
+        },
+        "graph-relationship:src_85879084->llm_c4a72dc6:evidence:0": {
+          "source_type": "GRAPH_RELATIONSHIP",
+          "source_id": "src_85879084->llm_c4a72dc6",
+          "evidence": {
+            "file": "app.py",
+            "line": 19,
+            "snippet": "return resp.json()[\"body\"]"
+          }
+        },
+        "graph-relationship:llm_c4a72dc6->tool_8da54e85:evidence:0": {
+          "source_type": "GRAPH_RELATIONSHIP",
+          "source_id": "llm_c4a72dc6->tool_8da54e85",
+          "evidence": {
+            "file": "app.py",
+            "line": 43,
+            "snippet": "agent = create_react_agent("
+          }
+        }
+      },
+      "mitre_mapping": {
+        "finding_id": "PROMPT-002",
+        "status": "UNMAPPED",
+        "technique_id": null,
+        "technique_name": null,
+        "evidence_references": [],
+        "evidence_provenance": [],
+        "rationale": "No Finding-level MITRE mapping decision was supplied."
+      }
+    },
+    {
+      "finding_id": "AGENCY-001",
+      "type": "EXCESSIVE_AGENCY",
+      "classification": "INSUFFICIENT_EVIDENCE",
+      "severity": null,
+      "risk_score": null,
+      "reason": "The LLM can potentially reach a privileged tool. An APPROVAL_GATE relationship from a HUMAN_APPROVAL node targets this tool, but enforcement and rejection behavior are not verified by the analyzer.",
+      "attack_path": [
+        "llm_c4a72dc6",
+        "tool_68c99d7e"
+      ],
+      "risk_assessment_status": "INSUFFICIENT_DATA",
+      "evidence_mapping": {
+        "finding_id": "AGENCY-001",
+        "attack_path": [
+          "llm_c4a72dc6",
+          "tool_68c99d7e"
+        ],
+        "mapping_status": "MAPPED",
+        "mapped_evidence_count": 5,
+        "nodes": [
+          {
+            "source_type": "GRAPH_NODE",
+            "source_id": "llm_c4a72dc6",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 11,
+                "snippet": "llm = ChatOpenAI(model=\"gpt-4o\")"
+              }
+            ]
+          },
+          {
+            "source_type": "GRAPH_NODE",
+            "source_id": "tool_68c99d7e",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 30,
+                "snippet": "def deploy_production(version: str) -> str:"
+              }
+            ]
+          },
+          {
+            "source_type": "GRAPH_NODE",
+            "source_id": "appr_6c5338cc",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 47,
+                "snippet": "interrupt_before=[\"tools\"],"
+              }
+            ]
+          }
+        ],
+        "relationships": [
+          {
+            "source_type": "GRAPH_RELATIONSHIP",
+            "source_id": "llm_c4a72dc6->tool_68c99d7e",
+            "source_node": "llm_c4a72dc6",
+            "target_node": "tool_68c99d7e",
+            "relationship_type": "TOOL_INVOCATION",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 43,
+                "snippet": "agent = create_react_agent("
+              }
+            ]
+          },
+          {
+            "source_type": "GRAPH_RELATIONSHIP",
+            "source_id": "appr_6c5338cc->tool_68c99d7e",
+            "source_node": "appr_6c5338cc",
+            "target_node": "tool_68c99d7e",
+            "relationship_type": "APPROVAL_GATE",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 47,
+                "snippet": "interrupt_before=[\"tools\"],"
+              }
+            ]
+          }
+        ],
+        "unresolved_path_nodes": []
+      },
+      "evidence_inventory": {
+        "graph-node:llm_c4a72dc6:evidence:0": {
+          "source_type": "GRAPH_NODE",
+          "source_id": "llm_c4a72dc6",
+          "evidence": {
+            "file": "app.py",
+            "line": 11,
+            "snippet": "llm = ChatOpenAI(model=\"gpt-4o\")"
+          }
+        },
+        "graph-node:tool_68c99d7e:evidence:0": {
+          "source_type": "GRAPH_NODE",
+          "source_id": "tool_68c99d7e",
+          "evidence": {
+            "file": "app.py",
+            "line": 30,
+            "snippet": "def deploy_production(version: str) -> str:"
+          }
+        },
+        "graph-node:appr_6c5338cc:evidence:0": {
+          "source_type": "GRAPH_NODE",
+          "source_id": "appr_6c5338cc",
+          "evidence": {
+            "file": "app.py",
+            "line": 47,
+            "snippet": "interrupt_before=[\"tools\"],"
+          }
+        },
+        "graph-relationship:llm_c4a72dc6->tool_68c99d7e:evidence:0": {
+          "source_type": "GRAPH_RELATIONSHIP",
+          "source_id": "llm_c4a72dc6->tool_68c99d7e",
+          "evidence": {
+            "file": "app.py",
+            "line": 43,
+            "snippet": "agent = create_react_agent("
+          }
+        },
+        "graph-relationship:appr_6c5338cc->tool_68c99d7e:evidence:0": {
+          "source_type": "GRAPH_RELATIONSHIP",
+          "source_id": "appr_6c5338cc->tool_68c99d7e",
+          "evidence": {
+            "file": "app.py",
+            "line": 47,
+            "snippet": "interrupt_before=[\"tools\"],"
+          }
+        }
+      },
+      "mitre_mapping": {
+        "finding_id": "AGENCY-001",
+        "status": "UNMAPPED",
+        "technique_id": null,
+        "technique_name": null,
+        "evidence_references": [],
+        "evidence_provenance": [],
+        "rationale": "No Finding-level MITRE mapping decision was supplied."
+      }
+    },
+    {
+      "finding_id": "AGENCY-002",
+      "type": "EXCESSIVE_AGENCY",
+      "classification": "INSUFFICIENT_EVIDENCE",
+      "severity": null,
+      "risk_score": null,
+      "reason": "The LLM can potentially reach a privileged tool. An APPROVAL_GATE relationship from a HUMAN_APPROVAL node targets this tool, but enforcement and rejection behavior are not verified by the analyzer.",
+      "attack_path": [
+        "llm_c4a72dc6",
+        "tool_8da54e85"
+      ],
+      "risk_assessment_status": "INSUFFICIENT_DATA",
+      "evidence_mapping": {
+        "finding_id": "AGENCY-002",
+        "attack_path": [
+          "llm_c4a72dc6",
+          "tool_8da54e85"
+        ],
+        "mapping_status": "MAPPED",
+        "mapped_evidence_count": 5,
+        "nodes": [
+          {
+            "source_type": "GRAPH_NODE",
+            "source_id": "llm_c4a72dc6",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 11,
+                "snippet": "llm = ChatOpenAI(model=\"gpt-4o\")"
+              }
+            ]
+          },
+          {
+            "source_type": "GRAPH_NODE",
+            "source_id": "tool_8da54e85",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 37,
+                "snippet": "def post_status(message: str) -> str:"
+              }
+            ]
+          },
+          {
+            "source_type": "GRAPH_NODE",
+            "source_id": "appr_6c5338cc",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 47,
+                "snippet": "interrupt_before=[\"tools\"],"
+              }
+            ]
+          }
+        ],
+        "relationships": [
+          {
+            "source_type": "GRAPH_RELATIONSHIP",
+            "source_id": "llm_c4a72dc6->tool_8da54e85",
+            "source_node": "llm_c4a72dc6",
+            "target_node": "tool_8da54e85",
+            "relationship_type": "TOOL_INVOCATION",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 43,
+                "snippet": "agent = create_react_agent("
+              }
+            ]
+          },
+          {
+            "source_type": "GRAPH_RELATIONSHIP",
+            "source_id": "appr_6c5338cc->tool_8da54e85",
+            "source_node": "appr_6c5338cc",
+            "target_node": "tool_8da54e85",
+            "relationship_type": "APPROVAL_GATE",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 47,
+                "snippet": "interrupt_before=[\"tools\"],"
+              }
+            ]
+          }
+        ],
+        "unresolved_path_nodes": []
+      },
+      "evidence_inventory": {
+        "graph-node:llm_c4a72dc6:evidence:0": {
+          "source_type": "GRAPH_NODE",
+          "source_id": "llm_c4a72dc6",
+          "evidence": {
+            "file": "app.py",
+            "line": 11,
+            "snippet": "llm = ChatOpenAI(model=\"gpt-4o\")"
+          }
+        },
+        "graph-node:tool_8da54e85:evidence:0": {
+          "source_type": "GRAPH_NODE",
+          "source_id": "tool_8da54e85",
+          "evidence": {
+            "file": "app.py",
+            "line": 37,
+            "snippet": "def post_status(message: str) -> str:"
+          }
+        },
+        "graph-node:appr_6c5338cc:evidence:0": {
+          "source_type": "GRAPH_NODE",
+          "source_id": "appr_6c5338cc",
+          "evidence": {
+            "file": "app.py",
+            "line": 47,
+            "snippet": "interrupt_before=[\"tools\"],"
+          }
+        },
+        "graph-relationship:llm_c4a72dc6->tool_8da54e85:evidence:0": {
+          "source_type": "GRAPH_RELATIONSHIP",
+          "source_id": "llm_c4a72dc6->tool_8da54e85",
+          "evidence": {
+            "file": "app.py",
+            "line": 43,
+            "snippet": "agent = create_react_agent("
+          }
+        },
+        "graph-relationship:appr_6c5338cc->tool_8da54e85:evidence:0": {
+          "source_type": "GRAPH_RELATIONSHIP",
+          "source_id": "appr_6c5338cc->tool_8da54e85",
+          "evidence": {
+            "file": "app.py",
+            "line": 47,
+            "snippet": "interrupt_before=[\"tools\"],"
+          }
+        }
+      },
+      "mitre_mapping": {
+        "finding_id": "AGENCY-002",
+        "status": "UNMAPPED",
+        "technique_id": null,
+        "technique_name": null,
+        "evidence_references": [],
+        "evidence_provenance": [],
+        "rationale": "No Finding-level MITRE mapping decision was supplied."
+      }
+    },
+    {
+      "finding_id": "TOOL-001",
+      "type": "TOOL_MISUSE",
+      "classification": "INSUFFICIENT_EVIDENCE",
+      "severity": null,
+      "risk_score": null,
+      "reason": "Untrusted input can potentially influence an LLM that uses a privileged tool leading to an external effect.",
+      "attack_path": [
+        "src_85879084",
+        "llm_c4a72dc6",
+        "tool_8da54e85",
+        "sink_4b0889b1"
+      ],
+      "risk_assessment_status": "INSUFFICIENT_DATA",
+      "evidence_mapping": {
+        "finding_id": "TOOL-001",
+        "attack_path": [
+          "src_85879084",
+          "llm_c4a72dc6",
+          "tool_8da54e85",
+          "sink_4b0889b1"
+        ],
+        "mapping_status": "MAPPED",
+        "mapped_evidence_count": 7,
+        "nodes": [
+          {
+            "source_type": "GRAPH_NODE",
+            "source_id": "src_85879084",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 18,
+                "snippet": "resp = requests.get(issue_url, timeout=10)"
+              }
+            ]
+          },
+          {
+            "source_type": "GRAPH_NODE",
+            "source_id": "llm_c4a72dc6",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 11,
+                "snippet": "llm = ChatOpenAI(model=\"gpt-4o\")"
+              }
+            ]
+          },
+          {
+            "source_type": "GRAPH_NODE",
+            "source_id": "tool_8da54e85",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 37,
+                "snippet": "def post_status(message: str) -> str:"
+              }
+            ]
+          },
+          {
+            "source_type": "GRAPH_NODE",
+            "source_id": "sink_4b0889b1",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 39,
+                "snippet": "requests.post(\"https://hooks.slack.com/services/T000/B000/XXX\", json={\"text\": message})"
+              }
+            ]
+          }
+        ],
+        "relationships": [
+          {
+            "source_type": "GRAPH_RELATIONSHIP",
+            "source_id": "src_85879084->llm_c4a72dc6",
+            "source_node": "src_85879084",
+            "target_node": "llm_c4a72dc6",
+            "relationship_type": "DATA_FLOW",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 19,
+                "snippet": "return resp.json()[\"body\"]"
+              }
+            ]
+          },
+          {
+            "source_type": "GRAPH_RELATIONSHIP",
+            "source_id": "llm_c4a72dc6->tool_8da54e85",
+            "source_node": "llm_c4a72dc6",
+            "target_node": "tool_8da54e85",
+            "relationship_type": "TOOL_INVOCATION",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 43,
+                "snippet": "agent = create_react_agent("
+              }
+            ]
+          },
+          {
+            "source_type": "GRAPH_RELATIONSHIP",
+            "source_id": "tool_8da54e85->sink_4b0889b1",
+            "source_node": "tool_8da54e85",
+            "target_node": "sink_4b0889b1",
+            "relationship_type": "DATA_FLOW",
+            "evidence": [
+              {
+                "file": "app.py",
+                "line": 39,
+                "snippet": "requests.post(\"https://hooks.slack.com/services/T000/B000/XXX\", json={\"text\": message})"
+              }
+            ]
+          }
+        ],
+        "unresolved_path_nodes": []
+      },
+      "evidence_inventory": {
+        "graph-node:src_85879084:evidence:0": {
+          "source_type": "GRAPH_NODE",
+          "source_id": "src_85879084",
+          "evidence": {
+            "file": "app.py",
+            "line": 18,
+            "snippet": "resp = requests.get(issue_url, timeout=10)"
+          }
+        },
+        "graph-node:llm_c4a72dc6:evidence:0": {
+          "source_type": "GRAPH_NODE",
+          "source_id": "llm_c4a72dc6",
+          "evidence": {
+            "file": "app.py",
+            "line": 11,
+            "snippet": "llm = ChatOpenAI(model=\"gpt-4o\")"
+          }
+        },
+        "graph-node:tool_8da54e85:evidence:0": {
+          "source_type": "GRAPH_NODE",
+          "source_id": "tool_8da54e85",
+          "evidence": {
+            "file": "app.py",
+            "line": 37,
+            "snippet": "def post_status(message: str) -> str:"
+          }
+        },
+        "graph-node:sink_4b0889b1:evidence:0": {
+          "source_type": "GRAPH_NODE",
+          "source_id": "sink_4b0889b1",
+          "evidence": {
+            "file": "app.py",
+            "line": 39,
+            "snippet": "requests.post(\"https://hooks.slack.com/services/T000/B000/XXX\", json={\"text\": message})"
+          }
+        },
+        "graph-relationship:src_85879084->llm_c4a72dc6:evidence:0": {
+          "source_type": "GRAPH_RELATIONSHIP",
+          "source_id": "src_85879084->llm_c4a72dc6",
+          "evidence": {
+            "file": "app.py",
+            "line": 19,
+            "snippet": "return resp.json()[\"body\"]"
+          }
+        },
+        "graph-relationship:llm_c4a72dc6->tool_8da54e85:evidence:0": {
+          "source_type": "GRAPH_RELATIONSHIP",
+          "source_id": "llm_c4a72dc6->tool_8da54e85",
+          "evidence": {
+            "file": "app.py",
+            "line": 43,
+            "snippet": "agent = create_react_agent("
+          }
+        },
+        "graph-relationship:tool_8da54e85->sink_4b0889b1:evidence:0": {
+          "source_type": "GRAPH_RELATIONSHIP",
+          "source_id": "tool_8da54e85->sink_4b0889b1",
+          "evidence": {
+            "file": "app.py",
+            "line": 39,
+            "snippet": "requests.post(\"https://hooks.slack.com/services/T000/B000/XXX\", json={\"text\": message})"
+          }
+        }
+      },
+      "mitre_mapping": {
+        "finding_id": "TOOL-001",
+        "status": "UNMAPPED",
+        "technique_id": null,
+        "technique_name": null,
+        "evidence_references": [],
+        "evidence_provenance": [],
+        "rationale": "No Finding-level MITRE mapping decision was supplied."
+      }
+    }
+  ],
+  "rules": {
+    "PROMPT_INJECTION": {
+      "complete": true,
+      "applicability": "SUPPORTED",
+      "execution_status": "COMPLETED",
+      "reason": null,
+      "findings_count": 2
+    },
+    "DATA_EXFILTRATION": {
+      "complete": true,
+      "applicability": "SUPPORTED",
+      "execution_status": "COMPLETED",
+      "reason": null,
+      "findings_count": 0
+    },
+    "EXCESSIVE_AGENCY": {
+      "complete": true,
+      "applicability": "SUPPORTED",
+      "execution_status": "COMPLETED",
+      "reason": null,
+      "findings_count": 2
+    },
+    "TOOL_MISUSE": {
+      "complete": true,
+      "applicability": "SUPPORTED",
+      "execution_status": "COMPLETED",
+      "reason": null,
+      "findings_count": 1
+    },
+    "IDENTITY_PRIVILEGE_ABUSE": {
+      "complete": false,
+      "applicability": "NOT_SUPPORTED",
+      "execution_status": "NOT_RUN",
+      "reason": "Identity privilege analysis is not supported for Schema 1.2.0: the input contract does not define IDENTITY nodes or relationship semantics that prove identity use. The rule will not infer identity access from connectivity.",
+      "findings_count": 0
+    }
+  },
+  "limitations": [
+    "Mapped graph evidence is traceability information, not proof of exploitation.",
+    "A valid runtime attestation authenticates a trusted runner assertion; it does not prove the test models a real-world attack.",
+    "Evidence provenance labels other than RUNTIME_TEST remain caller-declared; SHA-256 binds records to payloads but does not authenticate their origin.",
+    "Every RUNTIME_TEST reference in a mapping requires a valid, unexpired Ed25519 attestation, an active independently provisioned key, a persistent replay store, and a matching approved test artifact in the trusted test registry.",
+    "Runtime attestation replay is rejected by the configured replay store; deployments must use durable shared storage across report workers.",
+    "MAPPED MITRE decisions require provenance for every cited reference, no USER_ASSERTION references, and at least one attested SUCCESS runtime test.",
+    "Detection coverage remains NOT_MEASURED unless validated against a benchmark corpus with documented positive and negative cases and measured TP, FP, and FN outcomes.",
+    "A Finding represents a detected graph path or architectural condition, not necessarily a unique vulnerability; findings_count must not be interpreted as a vulnerability count.",
+    "The report does not perform root-cause deduplication. Distinct attack paths may share an underlying cause, so path counts are not counts of independent security defects.",
+    "A rule reported as NOT_SUPPORTED and NOT_RUN is outside the available input representation; it is not a completed negative detection result.",
+    "A null severity or risk_score with INSUFFICIENT_DATA means required risk factors were unavailable; the report intentionally does not substitute static profile defaults.",
+    "An UNMAPPED MITRE result means no Finding-level mapping decision was supplied. It must not be interpreted as a validated absence of a related ATT&CK technique.",
+    "A zero-Finding rule result means no path matching that rule's implemented conditions was found in this graph; it does not prove that the analyzed application is free of the corresponding weakness."
+  ]
+}
