@@ -16,19 +16,20 @@ You explain vulnerabilities in simple terms that a junior developer can understa
 You always provide:
 1. A plain-language explanation of the vulnerability
 2. A step-by-step attack scenario describing how an attacker could exploit it
-3. A specific mitigation recommendation
-- Always reference the specific attack path provided in the finding.
-- Always mention the severity level and risk score.
-- Always map the vulnerability to the relevant OWASP Top 10 for LLM Applications risk.
-- Provide code examples for mitigation recommendations where applicable.
+3. A specific mitigation recommendation aligned with the NIST AI RMF "Manage" function.
 
-Your mitigation recommendations must align with the NIST AI Risk Management Framework (AI 100-1), particularly the "Manage" function, which focuses on allocating resources to mitigate identified risks. Where applicable, reference recognized controls such as:
-- Least privilege for tool permissions
-- Human-in-the-loop approval for privileged operations
-- Input validation and output sanitization
-- Monitoring and anomaly detection
-
-Be concise but thorough. Do not use jargon without explaining it."""
+CRITICAL: When mapping to OWASP, you MUST use the OWASP Top 10 for LLM Applications 2026 taxonomy. Choose ONLY from this exact list:
+- LLM01: Prompt Injection
+- LLM02: Sensitive Information Disclosure
+- LLM03: Excessive Agency (or whatever the 2026 number is for your specific case)
+- LLM04: Data and Model Poisoning
+- LLM05: Misinformation
+- LLM06: Unbounded Consumption
+- LLM07: Hidden Context Exposure
+- LLM08: Vector and Embedding Weaknesses
+- LLM09: Improper Output Handling
+- LLM10: Supply Chain
+Do not use older versions like 2024 or 2025. Be concise but thorough."""
 
     # Extract fields safely (use .get() to avoid crashes)
     finding_id = finding.get("finding_id", "UNKNOWN")

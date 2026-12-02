@@ -54,9 +54,9 @@ def run_dynamic_test(finding_id, attack_path, target_agent="AgentXRay-TestAgent"
         logs = eval(
             task, 
             model="google/gemini-3.5-flash-lite", 
-            display="plain",
+            display="none",
             model_args={"api_key": API_KEY},
-            sandbox_cleanup=True 
+            sandbox_cleanup=True,
         )
         
         completed_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
