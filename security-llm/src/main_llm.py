@@ -1,0 +1,50 @@
+import json
+from prompt_builder import build_prompt
+from llm_client import call_llm
+from output_parser import parse_llm_response
+from dynamic_sandbox import run_dynamic_test
+
+def run_full_assessment(finding_json: dict) -> dict:
+    """
+    Master function for Student 4 (Backend).
+    Takes a Finding JSON, generates the LLM explanation, 
+    runs the Dynamic Sandbox, and returns the final combined JSON.
+    """
+    try:
+        # 1. LLM Explanation
+        system_prompt, user_prompt = build_prompt(finding_json)
+        raw_response = call_llm(system_prompt, user_prompt)
+        ai_explanation = parse_llm_response(raw_response)
+
+        # 2. Dynamic Sandbox
+        dynamic_validation = run_dynamic_test(
+            finding_id=finding_json.get("finding_id", "UNKNOWN"),
+            attack_path=finding_json.get("attack_path", []),
+            target_agent="AgentXRay-TestAgent"
+        )
+
+        # 3. Combine Results
+        final_output = {
+            **finding_json,
+            "ai_explanation": ai_explanation,
+            "dynamic_validation": dynamic_validation
+        }
+        
+        return final_output
+
+    except Exception as e:
+        # Fail-safe for the Backend
+        return {
+            **finding_json,
+            "error": f"Failed to process finding: {str(e)}",
+            "ai_explanation": {
+                "explanation": "Failed to generate AI explanation.",
+                "attack_scenario": "Error communicating with LLM.",
+                "mitigation": "Please refer to the technical reason.",
+                "owasp_mapping": "Unknown"
+            },
+            "dynamic_validation": {
+                "status": "FAILED",
+                "evidence": str(e)
+            }
+        }
