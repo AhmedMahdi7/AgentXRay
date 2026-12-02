@@ -527,3 +527,43 @@ The existing report and finding counts remained unchanged.
 - End-to-end integration testing.
 - Evaluation of persistent background job execution.
 - Production readiness and security testing.
+
+## Frontend Integration (CORS)
+
+The backend supports configurable Cross-Origin Resource
+Sharing (CORS) for frontend integration.
+
+Default allowed origins:
+
+- http://localhost:3000
+- http://localhost:5173
+
+To customize the allowed origins, set the following
+environment variable in the backend `.env` file:
+
+```env
+CORS_ORIGINS=http://localhost:3000,http://localhost:5173
+```
+
+CORS configuration:
+
+- Allowed methods: GET and POST.
+- Allowed headers: Content-Type and Authorization.
+- Credentials: Disabled.
+- Allowed origins: Configurable through environment variables.
+
+Restart the backend after changing the configuration.
+
+### CORS Testing
+
+Four automated tests verify:
+
+- Allowed origins.
+- Disallowed origins.
+- Allowed preflight requests.
+- Disallowed preflight requests.
+
+Latest full test suite result: 43 passed, 2 warnings.
+
+The actual frontend integration is pending.
+CORS does not replace authentication or authorization.

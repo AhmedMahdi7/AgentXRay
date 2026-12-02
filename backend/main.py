@@ -1,3 +1,6 @@
+
+import os
+
 from fastapi import (
     FastAPI,
     Depends,
@@ -5,6 +8,7 @@ from fastapi import (
     Query,
     BackgroundTasks
 )
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 
 from database import SessionLocal
@@ -20,6 +24,25 @@ import crud
 
 
 app = FastAPI(title="AgentXRay Backend")
+
+
+# CORS configuration
+allowed_origins = [
+    origin.strip()
+    for origin in os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:3000,http://localhost:5173"
+    ).split(",")
+    if origin.strip()
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "Authorization"]
+)
 
 
 def get_db():
@@ -93,6 +116,7 @@ def get_findings(report_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Report not found")
 
     return crud.get_findings(db, report_id)
+
 
 def get_pipeline() -> AnalysisPipeline:
     raise HTTPException(
