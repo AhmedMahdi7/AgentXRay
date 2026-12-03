@@ -758,3 +758,91 @@ def test_reject_null_enrichment(client, sample_data):
         response = client.post("/reports", json=data)
 
         assert response.status_code == 422
+
+
+
+def test_reject_too_many_findings(client, sample_data):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+    template = data["findings"][0]
+
+    data["findings"] = [
+        {
+            **deepcopy(template),
+            "finding_id": f"F-{i}"
+        }
+        for i in range(501)
+    ]
+
+    data["findings_count"] = 501
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 422
+
+
+def test_reject_long_finding_id(client, sample_data):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+    data["findings"][0]["finding_id"] = "A" * 129
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 422
+
+
+def test_reject_blank_finding_id(client, sample_data):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+    data["findings"][0]["finding_id"] = "   "
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 422
+
+
+def test_reject_long_reason(client, sample_data):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+    data["findings"][0]["reason"] = "A" * 20_001
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 422
+
+
+def test_reject_too_many_attack_path_items(client, sample_data):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+    data["findings"][0]["attack_path"] = ["node"] * 101
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 422
+
+
+def test_reject_long_attack_path_item(client, sample_data):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+    data["findings"][0]["attack_path"] = ["A" * 2_001]
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 422
+
+
+def test_reject_long_report_version(client, sample_data):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+    data["report_version"] = "A" * 65
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 422
