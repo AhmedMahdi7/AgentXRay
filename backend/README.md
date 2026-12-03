@@ -656,3 +656,45 @@ See Latest Test Results for the consolidated test status.
 
 The actual frontend integration is pending.
 CORS does not replace authentication or authorization.
+
+## Real Security Engine Integration
+
+The backend integrates with the actual Security Engine
+through `security_engine_adapter.py`.
+
+### Integration Flow
+
+AgentAnalysis JSON → Security Engine Adapter →
+Security Engine → ReportSchema → PostgreSQL → REST API
+
+### Verified Integration Results
+
+- Real Security Engine execution: successful.
+- Input schema version: 1.2.0.
+- Generated report version: 1.2.
+- Generated findings: 12.
+- Analysis complete: False.
+- Detection coverage: NOT_MEASURED.
+- Report schema validation: successful.
+- PostgreSQL storage: successful.
+- Report and findings API retrieval: HTTP 200.
+- AnalysisPipeline integration test: passed.
+- Backend test suite: 99 passed, 2 warnings.
+
+### Integration Test
+
+Run from the backend directory:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -v test_security_engine_integration.py
+```
+
+### Current Limitations
+
+- The integration uses a sample JSON input.
+- Input schema version 1.0 is not supported.
+- Static Analyzer and Security LLM are not yet
+  connected to the real analysis pipeline.
+- Full end-to-end system integration remains pending.
+- Findings represent detected security conditions,
+  not necessarily confirmed vulnerabilities.
