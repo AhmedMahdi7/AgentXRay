@@ -19,10 +19,18 @@ from security_engine.models.models import AgentAnalysis
 from security_engine.reporting.report_builder import build_security_report
 
 
+SUPPORTED_SCHEMA_VERSION = "1.2.0"
+
+
 def generate_report(input_path: Path, output_path: Path) -> dict:
     """Validate one AgentAnalysis JSON file and write its final report."""
     raw_data = json.loads(input_path.read_text(encoding="utf-8"))
     analysis = AgentAnalysis.model_validate(raw_data)
+    if analysis.schema_version != SUPPORTED_SCHEMA_VERSION:
+        raise ValueError(
+            f"Unsupported schema_version {analysis.schema_version!r}; "
+            f"expected {SUPPORTED_SCHEMA_VERSION!r}."
+        )
 
     graph = build_security_graph(analysis)
     result = run_security_engine_detailed(analysis)

@@ -10,6 +10,7 @@ from security_engine.engine import run_security_engine_detailed
 from security_engine.graph.graph_builder import build_security_graph
 from security_engine.models.models import AgentAnalysis
 from security_engine.reporting.report_builder import build_security_report
+from security_engine.run_analysis import generate_report
 
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -96,3 +97,36 @@ def test_report_does_not_upgrade_architectural_detection_to_exploitation():
         finding["classification"] == "INSUFFICIENT_EVIDENCE"
         for finding in report["findings"]
     )
+
+
+def test_generate_report_rejects_unsupported_schema_version(tmp_path):
+    raw = json.loads(
+        (EXAMPLES / "sample_all_relationship_types(1.2.0).json").read_text(
+            encoding="utf-8"
+        )
+    )
+    raw["schema_version"] = "1.0"
+    input_path = tmp_path / "unsupported-schema.json"
+    output_path = tmp_path / "report.json"
+    input_path.write_text(json.dumps(raw), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Unsupported schema_version '1.0'; expected '1.2.0'"):
+        generate_report(input_path, output_path)
+
+    assert not output_path.exists()
+
+
+def test_generate_report_accepts_schema_12(tmp_path):
+    raw = json.loads(
+        (EXAMPLES / "sample_all_relationship_types(1.2.0).json").read_text(
+            encoding="utf-8"
+        )
+    )
+    input_path = tmp_path / "supported-schema.json"
+    output_path = tmp_path / "report.json"
+    input_path.write_text(json.dumps(raw), encoding="utf-8")
+
+    report = generate_report(input_path, output_path)
+
+    assert output_path.exists()
+    assert report["report_version"] == "1.2"
