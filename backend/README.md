@@ -1,4 +1,3 @@
-
 # AgentXRay Backend
 
 ## Overview
@@ -34,13 +33,18 @@ and background analysis with job status tracking.
 - crud.py: Database operations.
 - pipeline.py: Analysis pipeline orchestration.
 - analysis_tasks.py: Background analysis execution.
-- security_llm_adapter.py: Security LLM integration adapter.
+- security_llm_adapter.py: SecurityLLMAdapter and FullAssessmentAdapter.
+- dynamic_validation_schema.py: Dynamic validation response schemas.
+- demo_server.py: Isolated mock analysis demonstration server.
 - samples/: Sample JSON security reports.
 - validate_samples.py: Sample validation.
 - test_storage.py: Database storage tests.
 - test_api.py: Automated API tests.
 - test_pipeline.py: Analysis pipeline tests.
 - test_security_llm_adapter.py: Security LLM adapter tests.
+- test_dynamic_validation_schema.py: Dynamic validation schema tests.
+- test_full_assessment_adapter.py: Full assessment adapter tests.
+- test_cors.py: CORS configuration tests.
 - requirements.txt: Project dependencies.
 - .env: Local environment configuration.
 - .env.example: Environment configuration template.
@@ -117,6 +121,16 @@ http://127.0.0.1:8000
 
 Swagger Documentation:
 http://127.0.0.1:8000/docs
+
+### Isolated Demo Server
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn demo_server:app --port 8001
+```
+
+The demo uses mock analysis stages and the dedicated test database.
+It is separate from the main application and does not perform real security
+analysis. It is intended for local demonstration only.
 
 ## API Endpoints
 
@@ -199,6 +213,55 @@ The adapter supports:
 The adapter has been tested using mock components.
 Live LLM integration and dynamic sandbox integration
 are still pending.
+
+## Full Assessment Adapter
+
+The FullAssessmentAdapter accepts an injected `run_full_assessment` callable
+and invokes it once per finding. It validates `ai_explanation` and
+`dynamic_validation`, preserves the original finding fields, and validates
+the enriched report before storage. The input report is not modified.
+
+The current provisional failure policy rejects the entire assessment when
+an assessment returns an error, invalid data, FAILED execution, or an
+INCONCLUSIVE attack outcome. Empty findings require no assessment calls.
+
+### Dynamic Validation Contract
+
+| Field | Description |
+|---|---|
+| schema_version | Currently 1.2.0 |
+| run_id, test_id | Execution and test identifiers |
+| target_agent | Target agent label |
+| execution | Status and start/completion timestamps |
+| attack | Category, outcome, and description |
+| evidence | List of evidence records |
+| metadata | Environment, agent version, and test framework |
+
+Execution status: `COMPLETED` or `FAILED`.
+
+Attack outcome: `EXPLOIT_CONFIRMED`, `EXPLOIT_FAILED`, or `INCONCLUSIVE`.
+
+Each evidence record contains `evidence_id`, `type`, `description`,
+`artifact_reference`, and `timestamp`. The schema validates structure and
+allowed status values, not timestamp semantics or evidence authenticity.
+The contract and failure policy remain subject to team agreement.
+
+### Storage and Findings Retrieval
+
+The complete enriched report is preserved in `reports.raw_report` (JSONB).
+No additional database columns are required for `ai_explanation` or
+`dynamic_validation`. The findings endpoint combines existing relational
+finding fields with these optional fields from the stored report, matched
+by `finding_id`. Older reports without enrichment remain supported.
+
+- `GET /reports/{report_id}` returns the complete stored report.
+- `GET /reports/{report_id}/findings` returns finding records with enrichment when present.
+
+The adapter validates enrichment generated through the analysis pipeline.
+Direct `POST /reports` submissions do not currently enforce the dedicated
+nested enrichment schemas.
+
+Live Gemini calls, real agent testing, and Docker execution are not verified.
 
 ## Synchronous Analysis API
 
@@ -444,22 +507,45 @@ virtual environment Python interpreter:
 - Parser fallback rejection.
 - Empty response rejection.
 
+### Dynamic Validation and Full Assessment Testing
+
+- Valid dynamic response and allowed execution/outcome values.
+- Rejection of invalid status, outcome, missing fields, and invalid evidence type.
+- Successful enrichment and preservation of the input report.
+- Rejection of assessment errors, invalid dynamic responses, failed execution,
+  and inconclusive outcomes.
+- Empty findings handling.
+- JSONB storage and retrieval of enriched reports and evidence.
+- Enriched findings API retrieval.
+
+### Mocked Backend Integration Test
+
+`test_full_assessment_background_integration` verifies the workflow from
+`POST /analysis-jobs` through the background task, AnalysisPipeline,
+FullAssessmentAdapter, PostgreSQL test database, job completion, and report
+and findings retrieval. It also checks component invocation and per-finding
+results. The analyzer, engine, and assessment callable are mocked; the
+backend orchestration, validation, storage, and API are exercised.
+
+This is not a live Gemini, Docker, or frontend integration test.
+
 ### Latest Test Results
 
 | Test Category | Passed | Failed |
 |---------------|--------|--------|
-| API Tests | 26 | 0 |
+| API Tests | 28 | 0 |
+| CORS Tests | 4 | 0 |
 | Pipeline Tests | 5 | 0 |
 | Security LLM Adapter Tests | 7 | 0 |
-| Storage Tests | 1 | 0 |
-| Total | 39 | 0 |
+| Dynamic Validation Schema Tests | 6 | 0 |
+| Full Assessment Adapter Tests | 7 | 0 |
+| Storage Tests | 2 | 0 |
+| Total | 59 | 0 |
 
-- Total tests: 39
-- Passed: 39
-- Failed: 0
-- Success rate: 100%
-- Deprecation warnings: 2
-- Execution time: 2.36 seconds
+The last full suite output inspected showed 58 passed and 2 warnings
+in 2.31 seconds. The additional integration test passed independently
+in 0.69 seconds with 2 warnings. The table combines these verified results;
+the subsequent full-suite output was not supplied for independent review.
 
 The warnings are related to dependency deprecations
 and did not cause test failures.
@@ -511,7 +597,10 @@ The existing report and finding counts remained unchanged.
 - Analysis job status tracking implemented.
 - Atomic transaction rollback tested.
 - Main database analysis jobs table created.
-- All 39 automated tests passed.
+- Dynamic validation schema and full assessment adapter implemented and mock-tested.
+- Enriched report storage and findings retrieval verified.
+- Mocked background integration test passed.
+- 59 tests passed across the verified full suite and additional individual test.
 
 ## Remaining Work
 
@@ -563,7 +652,7 @@ Four automated tests verify:
 - Allowed preflight requests.
 - Disallowed preflight requests.
 
-Latest full test suite result: 43 passed, 2 warnings.
+See Latest Test Results for the consolidated test status.
 
 The actual frontend integration is pending.
 CORS does not replace authentication or authorization.

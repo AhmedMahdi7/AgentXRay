@@ -1,3 +1,4 @@
+
 import os
 
 from fastapi import (
@@ -113,7 +114,32 @@ def get_findings(report_id: int, db: Session = Depends(get_db)):
             detail="Report not found"
         )
 
-    return crud.get_findings(db, report_id)
+    findings = crud.get_findings(db, report_id)
+
+    raw_findings = {
+        item["finding_id"]: item
+        for item in report.raw_report["findings"]
+    }
+
+    results = []
+
+    for finding in findings:
+        item = {
+            column.name: getattr(finding, column.name)
+            for column in finding.__table__.columns
+        }
+
+        raw_finding = raw_findings.get(
+            finding.finding_id, {}
+        )
+
+        for field in ("ai_explanation", "dynamic_validation"):
+            if field in raw_finding:
+                item[field] = raw_finding[field]
+
+        results.append(item)
+
+    return results
 
 
 def get_pipeline() -> AnalysisPipeline:
@@ -220,3 +246,4 @@ def create_app(title: str = "AgentXRay Backend") -> FastAPI:
 
 
 app = create_app()
+ 

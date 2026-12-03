@@ -77,3 +77,60 @@ class SecurityLLMAdapter:
         return ReportSchema.model_validate(
             report
         ).model_dump(mode="json")
+
+
+
+from dynamic_validation_schema import DynamicValidationSchema
+
+
+class FullAssessmentAdapter:
+
+    def __init__(self, run_full_assessment: Callable):
+        self.run_full_assessment = run_full_assessment
+
+    def __call__(self, engine_report: dict) -> dict:
+
+        report = deepcopy(engine_report)
+
+        ReportSchema.model_validate(report)
+
+        for finding in report["findings"]:
+
+            result = self.run_full_assessment(
+                deepcopy(finding)
+            )
+
+            if not isinstance(result, dict):
+                raise ValueError("Invalid assessment response")
+
+            if "error" in result:
+                raise ValueError("Full assessment failed")
+
+            explanation = AIExplanationSchema.model_validate(
+                result.get("ai_explanation")
+            )
+
+            dynamic_validation = (
+                DynamicValidationSchema.model_validate(
+                    result.get("dynamic_validation")
+                )
+            )
+
+            if dynamic_validation.execution.status == "FAILED":
+                raise ValueError("Dynamic validation failed")
+
+            if dynamic_validation.attack.outcome == "INCONCLUSIVE":
+                raise ValueError("Dynamic validation inconclusive")
+
+            finding["ai_explanation"] = explanation.model_dump(
+                mode="json"
+            )
+
+            finding["dynamic_validation"] = (
+                dynamic_validation.model_dump(mode="json")
+            )
+
+        return ReportSchema.model_validate(
+            report
+        ).model_dump(mode="json")
+ 

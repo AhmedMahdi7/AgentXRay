@@ -441,3 +441,246 @@ def test_background_analysis_not_configured(client):
     assert response.json()["detail"] == (
         "Analysis pipeline is not configured yet"
     )
+
+
+
+def test_get_enriched_findings(client, sample_data):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+
+    ai_explanation = {
+        "explanation": "Mock security explanation.",
+        "attack_scenario": "Mock attack scenario.",
+        "mitigation": "Validate untrusted input.",
+        "owasp_mapping": "Mock OWASP mapping."
+    }
+
+    dynamic_validation = {
+        "schema_version": "1.2.0",
+        "run_id": "run-api-001",
+        "test_id": "test-api-001",
+        "target_agent": "AgentXRay-TestAgent",
+        "execution": {
+            "status": "COMPLETED",
+            "started_at": "2026-12-03T10:00:00Z",
+            "completed_at": "2026-12-03T10:00:15Z"
+        },
+        "attack": {
+            "category": "PROMPT_INJECTION",
+            "outcome": "EXPLOIT_CONFIRMED",
+            "description": "Mock attack result."
+        },
+        "evidence": [
+            {
+                "evidence_id": "ev-001",
+                "type": "TOOL_CALL",
+                "description": "Mock tool call.",
+                "artifact_reference": "mock/evidence-001",
+                "timestamp": "2026-12-03T10:00:15Z"
+            }
+        ],
+        "metadata": {
+            "environment": "TEST",
+            "agent_version": "1.0.0",
+            "test_framework": "Mock"
+        }
+    }
+
+    finding = data["findings"][0]
+
+    finding["ai_explanation"] = ai_explanation
+    finding["dynamic_validation"] = dynamic_validation
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 201
+
+    report_id = response.json()["report_id"]
+
+    response = client.get(f"/reports/{report_id}")
+
+    assert response.status_code == 200
+    assert response.json() == data
+
+    response = client.get(
+        f"/reports/{report_id}/findings"
+    )
+
+    assert response.status_code == 200
+
+    findings = response.json()
+
+    assert len(findings) == data["findings_count"]
+
+    saved_finding = next(
+        item for item in findings
+        if item["finding_id"] == finding["finding_id"]
+    )
+
+    assert saved_finding["report_id"] == report_id
+    assert saved_finding["type"] == finding["type"]
+
+    assert saved_finding["ai_explanation"] == ai_explanation
+
+    assert saved_finding["dynamic_validation"] == dynamic_validation
+
+    assert saved_finding["dynamic_validation"]["evidence"] == (
+        dynamic_validation["evidence"]
+    )
+ 
+
+
+def test_full_assessment_background_integration(
+    client, sample_data
+):
+    from copy import deepcopy
+    from unittest.mock import Mock
+
+    from main import app, get_pipeline
+    from pipeline import AnalysisPipeline
+    from security_llm_adapter import FullAssessmentAdapter
+
+    engine_report = deepcopy(sample_data)
+
+    ai_explanation = {
+        "explanation": "Mock security explanation.",
+        "attack_scenario": "Mock attack scenario.",
+        "mitigation": "Validate untrusted input.",
+        "owasp_mapping": "Mock OWASP mapping."
+    }
+
+    def mock_assessment(finding):
+        return {
+            **finding,
+            "ai_explanation": deepcopy(ai_explanation),
+            "dynamic_validation": {
+                "schema_version": "1.2.0",
+                "run_id": f"run-{finding['finding_id']}",
+                "test_id": f"test-{finding['finding_id']}",
+                "target_agent": "AgentXRay-TestAgent",
+                "execution": {
+                    "status": "COMPLETED",
+                    "started_at": "2026-12-03T10:00:00Z",
+                    "completed_at": "2026-12-03T10:00:15Z"
+                },
+                "attack": {
+                    "category": "PROMPT_INJECTION",
+                    "outcome": "EXPLOIT_CONFIRMED",
+                    "description": "Mock attack result."
+                },
+                "evidence": [
+                    {
+                        "evidence_id": "ev-001",
+                        "type": "TOOL_CALL",
+                        "description": "Mock tool call.",
+                        "artifact_reference": "mock/evidence-001",
+                        "timestamp": "2026-12-03T10:00:15Z"
+                    }
+                ],
+                "metadata": {
+                    "environment": "TEST",
+                    "agent_version": "1.0.0",
+                    "test_framework": "Mock"
+                }
+            }
+        }
+
+    analyzer_output = {
+        "nodes": [],
+        "relationships": []
+    }
+
+    analyzer = Mock(return_value=analyzer_output)
+
+    engine = Mock(return_value=engine_report)
+
+    assessment = Mock(side_effect=mock_assessment)
+
+    adapter = FullAssessmentAdapter(assessment)
+
+    pipeline = AnalysisPipeline(
+        analyzer,
+        engine,
+        adapter
+    )
+
+    app.dependency_overrides[get_pipeline] = lambda: pipeline
+
+    try:
+        source_code = "print('AgentXRay integration test')"
+
+        response = client.post(
+            "/analysis-jobs",
+            json={"source_code": source_code}
+        )
+
+        assert response.status_code == 202
+        assert response.json()["status"] == "PENDING"
+
+        job_id = response.json()["job_id"]
+
+        response = client.get(
+            f"/analysis-jobs/{job_id}"
+        )
+
+        assert response.status_code == 200
+
+        job = response.json()
+
+        assert job["status"] == "COMPLETED"
+        assert job["error_message"] is None
+        assert job["report_id"] is not None
+
+        report_id = job["report_id"]
+
+        response = client.get(
+            f"/reports/{report_id}"
+        )
+
+        assert response.status_code == 200
+
+        report = response.json()
+
+        assert report["findings_count"] == (
+            engine_report["findings_count"]
+        )
+
+        response = client.get(
+            f"/reports/{report_id}/findings"
+        )
+
+        assert response.status_code == 200
+
+        findings = response.json()
+
+        assert len(findings) == (
+            engine_report["findings_count"]
+        )
+
+        for finding in findings:
+            assert finding["ai_explanation"] == ai_explanation
+
+            dynamic = finding["dynamic_validation"]
+
+            assert dynamic["execution"]["status"] == "COMPLETED"
+
+            assert dynamic["attack"]["outcome"] == "EXPLOIT_CONFIRMED"
+
+            assert dynamic["test_id"] == (
+                f"test-{finding['finding_id']}"
+            )
+
+            assert len(dynamic["evidence"]) == 1
+
+        analyzer.assert_called_once_with(source_code)
+
+        engine.assert_called_once_with(analyzer_output)
+
+        assert assessment.call_count == (
+            engine_report["findings_count"]
+        )
+
+    finally:
+        app.dependency_overrides.pop(get_pipeline, None)
+ 
