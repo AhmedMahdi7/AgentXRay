@@ -1,8 +1,8 @@
-
 import os
 
 from fastapi import (
     FastAPI,
+    APIRouter,
     Depends,
     HTTPException,
     Query,
@@ -23,7 +23,7 @@ from analysis_tasks import run_analysis_task
 import crud
 
 
-app = FastAPI(title="AgentXRay Backend")
+router = APIRouter()
 
 
 # CORS configuration
@@ -35,14 +35,6 @@ allowed_origins = [
     ).split(",")
     if origin.strip()
 ]
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=allowed_origins,
-    allow_credentials=False,
-    allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type", "Authorization"]
-)
 
 
 def get_db():
@@ -57,17 +49,17 @@ def get_session_factory():
     return SessionLocal
 
 
-@app.get("/")
+@router.get("/")
 def root():
     return {"message": "AgentXRay Backend is running!"}
 
 
-@app.get("/health")
+@router.get("/health")
 def health():
     return {"status": "healthy"}
 
 
-@app.post("/reports", status_code=201)
+@router.post("/reports", status_code=201)
 def create_report(data: ReportSchema, db: Session = Depends(get_db)):
     report = crud.create_report(db, data)
 
@@ -78,7 +70,7 @@ def create_report(data: ReportSchema, db: Session = Depends(get_db)):
     }
 
 
-@app.get("/reports")
+@router.get("/reports")
 def get_reports(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=100),
@@ -98,22 +90,28 @@ def get_reports(
     ]
 
 
-@app.get("/reports/{report_id}")
+@router.get("/reports/{report_id}")
 def get_report(report_id: int, db: Session = Depends(get_db)):
     report = crud.get_report(db, report_id)
 
     if report is None:
-        raise HTTPException(status_code=404, detail="Report not found")
+        raise HTTPException(
+            status_code=404,
+            detail="Report not found"
+        )
 
     return report.raw_report
 
 
-@app.get("/reports/{report_id}/findings")
+@router.get("/reports/{report_id}/findings")
 def get_findings(report_id: int, db: Session = Depends(get_db)):
     report = crud.get_report(db, report_id)
 
     if report is None:
-        raise HTTPException(status_code=404, detail="Report not found")
+        raise HTTPException(
+            status_code=404,
+            detail="Report not found"
+        )
 
     return crud.get_findings(db, report_id)
 
@@ -125,7 +123,7 @@ def get_pipeline() -> AnalysisPipeline:
     )
 
 
-@app.post("/analyze", status_code=201)
+@router.post("/analyze", status_code=201)
 def analyze(
     data: AnalysisRequest,
     db: Session = Depends(get_db),
@@ -149,7 +147,7 @@ def analyze(
     }
 
 
-@app.post(
+@router.post(
     "/analysis-jobs",
     status_code=202,
     response_model=AnalysisJobCreated
@@ -177,7 +175,7 @@ def start_analysis_job(
     }
 
 
-@app.get(
+@router.get(
     "/analysis-jobs/{job_id}",
     response_model=AnalysisJobStatus
 )
@@ -202,3 +200,23 @@ def get_analysis_job_status(
         "started_at": job.started_at,
         "completed_at": job.completed_at
     }
+
+
+# Application Factory
+def create_app(title: str = "AgentXRay Backend") -> FastAPI:
+    application = FastAPI(title=title)
+
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=allowed_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type", "Authorization"]
+    )
+
+    application.include_router(router)
+
+    return application
+
+
+app = create_app()
