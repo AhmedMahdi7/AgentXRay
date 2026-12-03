@@ -1,7 +1,9 @@
+
 import logging
 
 from database import SessionLocal
 from pipeline import AnalysisPipeline, PipelineError
+from analysis_limiter import AnalysisLimiter
 import crud
 
 
@@ -12,11 +14,14 @@ def run_analysis_task(
     job_id: str,
     source_code: str,
     pipeline: AnalysisPipeline,
-    session_factory=SessionLocal
+    session_factory=SessionLocal,
+    limiter: AnalysisLimiter | None = None
 ):
-    db = session_factory()
+    db = None
 
     try:
+        db = session_factory()
+
         crud.update_analysis_job(
             db,
             job_id,
@@ -39,29 +44,37 @@ def run_analysis_task(
         )
 
     except PipelineError as exc:
-        db.rollback()
+        if db is not None:
+            db.rollback()
 
-        crud.update_analysis_job(
-            db,
-            job_id,
-            status="FAILED",
-            error_message=f"Analysis failed at stage: {exc.stage}"
-        )
+            crud.update_analysis_job(
+                db,
+                job_id,
+                status="FAILED",
+                error_message=f"Analysis failed at stage: {exc.stage}"
+            )
 
     except Exception:
-        db.rollback()
-
         logger.error(
             "Unexpected analysis failure for job %s",
             job_id
         )
 
-        crud.update_analysis_job(
-            db,
-            job_id,
-            status="FAILED",
-            error_message="Internal analysis error"
-        )
+        if db is not None:
+            db.rollback()
+
+            crud.update_analysis_job(
+                db,
+                job_id,
+                status="FAILED",
+                error_message="Internal analysis error"
+            )
 
     finally:
-        db.close()
+        try:
+            if db is not None:
+                db.close()
+
+        finally:
+            if limiter is not None:
+                limiter.release()

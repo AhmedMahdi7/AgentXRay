@@ -1138,3 +1138,251 @@ def test_report_rate_limit(client):
     )
 
     assert response.status_code == 429
+
+
+
+def test_shared_analysis_capacity(client):
+    from unittest.mock import Mock
+    from main import get_pipeline
+
+    limiter = client.app.state.analysis_limiter
+    pipeline = Mock()
+
+    client.app.dependency_overrides[get_pipeline] = (
+        lambda: pipeline
+    )
+
+    assert limiter.acquire() is True
+    assert limiter.acquire() is True
+
+    try:
+        for endpoint in ("/analyze", "/analysis-jobs"):
+            response = client.post(
+                endpoint,
+                json={"source_code": "print('test')"}
+            )
+
+            assert response.status_code == 503
+
+            assert response.json()["detail"] == (
+                "Analysis capacity reached. Try again later."
+            )
+
+            assert response.headers["Retry-After"] == "5"
+
+        pipeline.run.assert_not_called()
+
+    finally:
+        limiter.release()
+        limiter.release()
+
+        client.app.dependency_overrides.pop(
+            get_pipeline, None
+        )
+
+
+def test_analysis_capacity_released_after_success(
+    client, sample_data
+):
+    from unittest.mock import Mock
+    from main import get_pipeline
+    from schemas import ReportSchema
+
+    limiter = client.app.state.analysis_limiter
+
+    pipeline = Mock()
+    pipeline.run.return_value = ReportSchema.model_validate(
+        sample_data
+    )
+
+    client.app.dependency_overrides[get_pipeline] = (
+        lambda: pipeline
+    )
+
+    try:
+        for endpoint, expected_status in (
+            ("/analyze", 201),
+            ("/analysis-jobs", 202)
+        ):
+            response = client.post(
+                endpoint,
+                json={"source_code": "print('test')"}
+            )
+
+            assert response.status_code == expected_status
+
+            assert limiter.acquire() is True
+            assert limiter.acquire() is True
+            assert limiter.acquire() is False
+
+            limiter.release()
+            limiter.release()
+
+        assert pipeline.run.call_count == 2
+
+    finally:
+        client.app.dependency_overrides.pop(
+            get_pipeline, None
+        )
+
+
+
+def test_concurrent_analysis_requests(client, sample_data):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier, Event
+    from unittest.mock import Mock
+    from main import get_pipeline
+    from schemas import ReportSchema
+
+    barrier = Barrier(3)
+    release_event = Event()
+
+    def slow_analysis(source_code):
+        barrier.wait(timeout=10)
+
+        if not release_event.wait(timeout=15):
+            raise RuntimeError("Test timeout")
+
+        return ReportSchema.model_validate(sample_data)
+
+    pipeline = Mock()
+    pipeline.run.side_effect = slow_analysis
+
+    client.app.dependency_overrides[get_pipeline] = (
+        lambda: pipeline
+    )
+
+    payload = {"source_code": "print('test')"}
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            first = executor.submit(
+                client.post,
+                "/analyze",
+                json=payload
+            )
+
+            second = executor.submit(
+                client.post,
+                "/analysis-jobs",
+                json=payload
+            )
+
+            try:
+                barrier.wait(timeout=10)
+
+                third = client.post(
+                    "/analyze",
+                    json=payload
+                )
+
+                assert third.status_code == 503
+
+                assert third.json()["detail"] == (
+                    "Analysis capacity reached. Try again later."
+                )
+
+            finally:
+                release_event.set()
+
+            assert first.result(timeout=20).status_code == 201
+            assert second.result(timeout=20).status_code == 202
+
+        assert pipeline.run.call_count == 2
+
+        limiter = client.app.state.analysis_limiter
+
+        assert limiter.acquire() is True
+        assert limiter.acquire() is True
+        assert limiter.acquire() is False
+
+        limiter.release()
+        limiter.release()
+
+    finally:
+        release_event.set()
+
+        client.app.dependency_overrides.pop(
+            get_pipeline, None
+        )
+
+
+
+def test_direct_analysis_releases_capacity_on_failure(client):
+    from unittest.mock import Mock
+    from main import get_pipeline
+    from pipeline import PipelineError
+
+    limiter = client.app.state.analysis_limiter
+
+    pipeline = Mock()
+    pipeline.run.side_effect = PipelineError(
+        "static_analyzer"
+    )
+
+    client.app.dependency_overrides[get_pipeline] = (
+        lambda: pipeline
+    )
+
+    try:
+        response = client.post(
+            "/analyze",
+            json={"source_code": "print('test')"}
+        )
+
+        assert response.status_code == 500
+
+        assert limiter.acquire() is True
+        assert limiter.acquire() is True
+        assert limiter.acquire() is False
+
+        limiter.release()
+        limiter.release()
+
+    finally:
+        client.app.dependency_overrides.pop(
+            get_pipeline, None
+        )
+
+
+def test_job_creation_failure_releases_capacity(
+    client, monkeypatch
+):
+    import pytest
+    import crud
+    from unittest.mock import Mock
+    from main import get_pipeline
+
+    limiter = client.app.state.analysis_limiter
+    pipeline = Mock()
+
+    client.app.dependency_overrides[get_pipeline] = (
+        lambda: pipeline
+    )
+
+    monkeypatch.setattr(
+        crud,
+        "create_analysis_job",
+        Mock(side_effect=RuntimeError("Database failure"))
+    )
+
+    try:
+        with pytest.raises(RuntimeError, match="Database failure"):
+            client.post(
+                "/analysis-jobs",
+                json={"source_code": "print('test')"}
+            )
+
+        pipeline.run.assert_not_called()
+
+        assert limiter.acquire() is True
+        assert limiter.acquire() is True
+        assert limiter.acquire() is False
+
+        limiter.release()
+        limiter.release()
+
+    finally:
+        client.app.dependency_overrides.pop(
+            get_pipeline, None
+        )

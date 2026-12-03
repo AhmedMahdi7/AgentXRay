@@ -7,7 +7,8 @@ from fastapi import (
     Depends,
     HTTPException,
     Query,
-    BackgroundTasks
+    BackgroundTasks,
+    Request
 )
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
@@ -23,6 +24,7 @@ from pipeline import AnalysisPipeline, PipelineError
 from analysis_tasks import run_analysis_task
 from request_size_middleware import RequestSizeLimitMiddleware
 from rate_limit_middleware import RateLimitMiddleware
+from analysis_limiter import AnalysisLimiter
 import crud
 
 
@@ -154,11 +156,29 @@ def get_pipeline() -> AnalysisPipeline:
 @router.post("/analyze", status_code=201)
 def analyze(
     data: AnalysisRequest,
+    request: Request,
     db: Session = Depends(get_db),
     pipeline: AnalysisPipeline = Depends(get_pipeline)
 ):
+    limiter = request.app.state.analysis_limiter
+
+    if not limiter.acquire():
+        raise HTTPException(
+            status_code=503,
+            detail="Analysis capacity reached. Try again later.",
+            headers={"Retry-After": "5"}
+        )
+
     try:
         report = pipeline.run(data.source_code)
+
+        saved_report = crud.create_report(db, report)
+
+        return {
+            "message": "Analysis completed successfully",
+            "report_id": saved_report.id,
+            "findings_count": saved_report.findings_count
+        }
 
     except PipelineError as exc:
         raise HTTPException(
@@ -166,13 +186,8 @@ def analyze(
             detail=f"Analysis failed at stage: {exc.stage}"
         ) from exc
 
-    saved_report = crud.create_report(db, report)
-
-    return {
-        "message": "Analysis completed successfully",
-        "report_id": saved_report.id,
-        "findings_count": saved_report.findings_count
-    }
+    finally:
+        limiter.release()
 
 
 @router.post(
@@ -182,25 +197,43 @@ def analyze(
 )
 def start_analysis_job(
     data: AnalysisRequest,
+    request: Request,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     pipeline: AnalysisPipeline = Depends(get_pipeline),
     session_factory=Depends(get_session_factory)
 ):
-    job = crud.create_analysis_job(db)
+    limiter = request.app.state.analysis_limiter
 
-    background_tasks.add_task(
-        run_analysis_task,
-        job.id,
-        data.source_code,
-        pipeline,
-        session_factory
-    )
+    if not limiter.acquire():
+        raise HTTPException(
+            status_code=503,
+            detail="Analysis capacity reached. Try again later.",
+            headers={"Retry-After": "5"}
+        )
 
-    return {
-        "job_id": job.id,
-        "status": "PENDING"
-    }
+    try:
+        job = crud.create_analysis_job(db)
+
+        result = {
+            "job_id": job.id,
+            "status": "PENDING"
+        }
+
+        background_tasks.add_task(
+            run_analysis_task,
+            job.id,
+            data.source_code,
+            pipeline,
+            session_factory,
+            limiter
+        )
+
+        return result
+
+    except BaseException:
+        limiter.release()
+        raise
 
 
 @router.get(
@@ -233,6 +266,11 @@ def get_analysis_job_status(
 # Application Factory
 def create_app(title: str = "AgentXRay Backend") -> FastAPI:
     application = FastAPI(title=title)
+
+    application.state.analysis_limiter = AnalysisLimiter(
+        max_concurrent=2
+    )
+
     application.add_middleware(RequestSizeLimitMiddleware)
     application.add_middleware(RateLimitMiddleware)
 
@@ -250,4 +288,3 @@ def create_app(title: str = "AgentXRay Backend") -> FastAPI:
 
 
 app = create_app()
- 
