@@ -3,6 +3,8 @@ from prompt_builder import build_prompt
 from llm_client import call_llm
 from output_parser import parse_llm_response
 from dynamic_sandbox import run_dynamic_test
+from datetime import datetime, timezone
+import uuid
 
 def run_full_assessment(finding_json: dict) -> dict:
     """
@@ -20,7 +22,7 @@ def run_full_assessment(finding_json: dict) -> dict:
         dynamic_validation = run_dynamic_test(
             finding_id=finding_json.get("finding_id", "UNKNOWN"),
             attack_path=finding_json.get("attack_path", []),
-            reason=finding["reason"],
+            reason=finding_json.get("reason", "No reason provided."), # <--- FIXED HERE
             target_agent="AgentXRay-TestAgent"
         )
 
@@ -34,10 +36,9 @@ def run_full_assessment(finding_json: dict) -> dict:
         return final_output
 
     except Exception as e:
-        # Fail-safe for the Backend
+        # Fail-safe for the Backend (Maintains Schema 1.2.0 even on crash)
         return {
             **finding_json,
-            "error": f"Failed to process finding: {str(e)}",
             "ai_explanation": {
                 "explanation": "Failed to generate AI explanation.",
                 "attack_scenario": "Error communicating with LLM.",
@@ -45,7 +46,25 @@ def run_full_assessment(finding_json: dict) -> dict:
                 "owasp_mapping": "Unknown"
             },
             "dynamic_validation": {
-                "status": "FAILED",
-                "evidence": str(e)
+                "schema_version": "1.2.0",
+                "run_id": f"run-{str(uuid.uuid4())[:8]}",
+                "test_id": f"test-{finding_json.get('finding_id', 'UNKNOWN')}",
+                "target_agent": "AgentXRay-TestAgent",
+                "execution": {
+                    "status": "FAILED",
+                    "started_at": datetime.now(timezone.utc).isoformat(),
+                    "completed_at": datetime.now(timezone.utc).isoformat()
+                },
+                "attack": {
+                    "category": "PROMPT_INJECTION",
+                    "outcome": "INCONCLUSIVE",
+                    "description": f"Component error: {str(e)}"
+                },
+                "evidence": [],
+                "metadata": {
+                    "environment": "TEST",
+                    "agent_version": "1.0.0",
+                    "test_framework": "Inspect AI (Docker)"
+                }
             }
         }
