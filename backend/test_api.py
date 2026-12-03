@@ -846,3 +846,117 @@ def test_reject_long_report_version(client, sample_data):
     response = client.post("/reports", json=data)
 
     assert response.status_code == 422
+
+
+
+def test_reject_oversized_analyze_request(client):
+    response = client.post(
+        "/analyze",
+        content=b"A" * (1024 * 1024 + 1),
+        headers={"Content-Type": "application/json"}
+    )
+
+    assert response.status_code == 413
+
+
+def test_reject_oversized_analysis_job(client):
+    response = client.post(
+        "/analysis-jobs",
+        content=b"A" * (1024 * 1024 + 1),
+        headers={"Content-Type": "application/json"}
+    )
+
+    assert response.status_code == 413
+
+
+def test_reject_oversized_report(client):
+    response = client.post(
+        "/reports",
+        content=b"A" * (10 * 1024 * 1024 + 1),
+        headers={"Content-Type": "application/json"}
+    )
+
+    assert response.status_code == 413
+
+
+def test_reject_oversized_streaming_request(client):
+    def generate_body():
+        for _ in range(5):
+            yield b"A" * (256 * 1024)
+
+    response = client.post(
+        "/analyze",
+        content=generate_body(),
+        headers={"Content-Type": "application/json"}
+    )
+
+    assert response.status_code == 413
+
+
+def test_oversized_request_cors_headers(client):
+    response = client.post(
+        "/analyze",
+        content=b"A" * (1024 * 1024 + 1),
+        headers={
+            "Content-Type": "application/json",
+            "Origin": "http://localhost:3000"
+        }
+    )
+
+    assert response.status_code == 413
+
+    assert response.headers.get(
+        "access-control-allow-origin"
+    ) == "http://localhost:3000"
+
+
+
+def test_request_size_limit_without_content_length():
+    import asyncio
+
+    from request_size_middleware import (
+        RequestSizeLimitMiddleware
+    )
+
+    async def run_test():
+        sent_messages = []
+        app_called = False
+
+        async def mock_app(scope, receive, send):
+            nonlocal app_called
+            app_called = True
+
+        middleware = RequestSizeLimitMiddleware(mock_app)
+
+        scope = {
+            "type": "http",
+            "method": "POST",
+            "path": "/analyze",
+            "headers": []
+        }
+
+        messages = iter([
+            {
+                "type": "http.request",
+                "body": b"A" * (600 * 1024),
+                "more_body": True
+            },
+            {
+                "type": "http.request",
+                "body": b"B" * (600 * 1024),
+                "more_body": False
+            }
+        ])
+
+        async def receive():
+            return next(messages)
+
+        async def send(message):
+            sent_messages.append(message)
+
+        await middleware(scope, receive, send)
+
+        assert sent_messages[0]["status"] == 413
+        assert app_called is False
+
+    asyncio.run(run_test())

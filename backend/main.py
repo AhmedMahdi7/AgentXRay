@@ -21,6 +21,7 @@ from schemas import (
 )
 from pipeline import AnalysisPipeline, PipelineError
 from analysis_tasks import run_analysis_task
+from request_size_middleware import RequestSizeLimitMiddleware
 import crud
 
 
@@ -231,6 +232,7 @@ def get_analysis_job_status(
 # Application Factory
 def create_app(title: str = "AgentXRay Backend") -> FastAPI:
     application = FastAPI(title=title)
+    application.add_middleware(RequestSizeLimitMiddleware)
 
     application.add_middleware(
         CORSMiddleware,
