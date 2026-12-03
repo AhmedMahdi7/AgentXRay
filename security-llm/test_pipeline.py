@@ -37,8 +37,9 @@ start_time = time.time()
 dynamic_result = run_dynamic_test(
     finding_id=finding["finding_id"], 
     attack_path=finding["attack_path"],
+    reason=finding["reason"],  # <--- ADD THIS LINE
     target_agent="TestAgent-Gemini-Flash"
-)
+)   
 sandbox_time = round(time.time() - start_time, 2)
 
 # Check the result
