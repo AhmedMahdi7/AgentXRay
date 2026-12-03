@@ -1,0 +1,42 @@
+{
+  "nodes": [
+    {
+      "id": "src_001",
+      "type": "UNTRUSTED_SOURCE"
+    },
+    {
+      "id": "llm_003",
+      "type": "LLM"
+    },
+    {
+      "id": "tool_001",
+      "type": "PRIVILEGED_TOOL"
+    },
+    {
+      "id": "tool_003",
+      "type": "PRIVILEGED_TOOL"
+    },
+    {
+      "id": "res_001",
+      "type": "SENSITIVE_RESOURCE"
+    },
+    {
+      "id": "sink_001",
+      "type": "EXTERNAL_SINK"
+    }
+  ],
+  "relationships": [
+    {
+      "source": "src_001",
+      "target": "llm_003"
+    },
+    {
+      "source": "tool_001",
+      "target": "sink_001"
+    },
+    {
+      "source": "tool_003",
+      "target": "res_001"
+    }
+  ]
+}

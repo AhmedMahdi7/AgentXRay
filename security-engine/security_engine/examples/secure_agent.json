@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.0",
+  "agent": {
+    "id": "agent_002",
+    "name": "SecureCustomerAgent",
+    "framework": "LangGraph"
+  },
+  "nodes": [
+    {
+      "id": "email",
+      "name": "read_email",
+      "type": "UNTRUSTED_SOURCE"
+    },
+    {
+      "id": "llm",
+      "name": "GPT",
+      "type": "LLM"
+    }
+  ],
+  "relationships": [
+    {
+      "source": "email",
+      "target": "llm"
+    }
+  ]
+}

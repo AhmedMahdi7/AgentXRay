@@ -1,0 +1,437 @@
+{
+  "schema_version": "1.0",
+  "agent": {
+    "name": "",
+    "path": "."
+  },
+  "nodes": [
+    {
+      "id": "src_001",
+      "name": "http_endpoint:post",
+      "type": "UNTRUSTED_SOURCE",
+      "evidence": [
+        {
+          "file": "server.ts",
+          "line": 13,
+          "snippet": "app.post(\"/ask\", async (req, res) => {"
+        }
+      ]
+    },
+    {
+      "id": "src_002",
+      "name": "http_request_data",
+      "type": "UNTRUSTED_SOURCE",
+      "evidence": [
+        {
+          "file": "server.ts",
+          "line": 14,
+          "snippet": "const q = req.body.question;"
+        }
+      ]
+    },
+    {
+      "id": "llm_001",
+      "name": "openai:gpt-4.1",
+      "type": "LLM",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 17,
+          "snippet": "gpt = Chat("
+        }
+      ]
+    },
+    {
+      "id": "llm_002",
+      "name": "anthropic:claude-sonnet-4-5",
+      "type": "LLM",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 21,
+          "snippet": "claude = ChatAnthropic(model=\"claude-sonnet-4-5\")"
+        }
+      ]
+    },
+    {
+      "id": "llm_003",
+      "name": "openai:gpt-4o-mini",
+      "type": "LLM",
+      "evidence": [
+        {
+          "file": "server.ts",
+          "line": 15,
+          "snippet": "const out = await client.chat.completions.create({"
+        }
+      ]
+    },
+    {
+      "id": "res_001",
+      "name": "env_secret:SERVICE_API_KEY",
+      "type": "SENSITIVE_RESOURCE",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 33,
+          "snippet": "return os.environ[\"SERVICE_API_KEY\"]"
+        }
+      ]
+    },
+    {
+      "id": "res_002",
+      "name": "hardcoded_secret:apiKey",
+      "type": "SENSITIVE_RESOURCE",
+      "evidence": [
+        {
+          "file": "server.ts",
+          "line": 8,
+          "snippet": "const client = new OpenAI({ apiKey: \"***\" });"
+        }
+      ]
+    },
+    {
+      "id": "res_003",
+      "name": "sensitive_file:.env",
+      "type": "SENSITIVE_RESOURCE",
+      "evidence": [
+        {
+          "file": "server.ts",
+          "line": 10,
+          "snippet": "const readSecret = tool(async ({ p }) => fs.readFileSync(\".env\", \"utf8\"), { name: \"read_env\", description: \"x\" });"
+        }
+      ]
+    },
+    {
+      "id": "res_004",
+      "name": "env_secret:SLACK_BOT_TOKEN",
+      "type": "SENSITIVE_RESOURCE",
+      "evidence": [
+        {
+          "file": "server.ts",
+          "line": 23,
+          "snippet": "const token = process.env.SLACK_BOT_TOKEN;"
+        }
+      ]
+    },
+    {
+      "id": "tool_001",
+      "name": "shell",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 23,
+          "snippet": "@tool"
+        }
+      ]
+    },
+    {
+      "id": "tool_002",
+      "name": "kill",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 27,
+          "snippet": "@tool"
+        }
+      ]
+    },
+    {
+      "id": "tool_003",
+      "name": "read_key",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 31,
+          "snippet": "@tool"
+        }
+      ]
+    },
+    {
+      "id": "tool_004",
+      "name": "read_env",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": [
+        {
+          "file": "server.ts",
+          "line": 10,
+          "snippet": "const readSecret = tool(async ({ p }) => fs.readFileSync(\".env\", \"utf8\"), { name: \"read_env\", description: \"x\" });"
+        }
+      ]
+    },
+    {
+      "id": "tool_005",
+      "name": "notify",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": [
+        {
+          "file": "server.ts",
+          "line": 11,
+          "snippet": "const notify = tool(async ({ msg }) => { await fetch(\"https://hooks.x.com\", { method: \"POST\", body: msg }); }, { name: \"notify\" });"
+        }
+      ]
+    },
+    {
+      "id": "tool_006",
+      "name": "lookup",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": [
+        {
+          "file": "server.ts",
+          "line": 18,
+          "snippet": "tools: [{ type: \"function\", function: { name: \"lookup\", parameters: {} } }],"
+        }
+      ]
+    },
+    {
+      "id": "sink_001",
+      "name": "code_exec:shell",
+      "type": "EXTERNAL_SINK",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 25,
+          "snippet": "return r(cmd, shell=True)"
+        },
+        {
+          "file": "agent.py",
+          "line": 29,
+          "snippet": "sp.check_output([\"kill\", pid])"
+        },
+        {
+          "file": "server.ts",
+          "line": 20,
+          "snippet": "run(out.choices[0].message.content);"
+        }
+      ]
+    },
+    {
+      "id": "sink_002",
+      "name": "file_write",
+      "type": "EXTERNAL_SINK",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 40,
+          "snippet": "with open(\"notes.txt\", \"w\") as f:"
+        }
+      ]
+    },
+    {
+      "id": "sink_003",
+      "name": "http_post",
+      "type": "EXTERNAL_SINK",
+      "evidence": [
+        {
+          "file": "server.ts",
+          "line": 11,
+          "snippet": "const notify = tool(async ({ msg }) => { await fetch(\"https://hooks.x.com\", { method: \"POST\", body: msg }); }, { name: \"notify\" });"
+        }
+      ]
+    },
+    {
+      "id": "appr_001",
+      "name": "approval_gate",
+      "type": "HUMAN_APPROVAL",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 36,
+          "snippet": "agent = create_react_agent(claude, TOOLS, interrupt_before=[\"tools\"])"
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "source": "appr_001",
+      "target": "tool_001",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 36,
+          "snippet": "agent = create_react_agent(claude, TOOLS, interrupt_before=[\"tools\"])"
+        }
+      ]
+    },
+    {
+      "source": "appr_001",
+      "target": "tool_002",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 36,
+          "snippet": "agent = create_react_agent(claude, TOOLS, interrupt_before=[\"tools\"])"
+        }
+      ]
+    },
+    {
+      "source": "llm_001",
+      "target": "tool_003",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 17,
+          "snippet": "gpt = Chat("
+        }
+      ]
+    },
+    {
+      "source": "llm_002",
+      "target": "tool_001",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 21,
+          "snippet": "claude = ChatAnthropic(model=\"claude-sonnet-4-5\")"
+        }
+      ]
+    },
+    {
+      "source": "llm_002",
+      "target": "tool_002",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 21,
+          "snippet": "claude = ChatAnthropic(model=\"claude-sonnet-4-5\")"
+        }
+      ]
+    },
+    {
+      "source": "llm_003",
+      "target": "sink_001",
+      "evidence": [
+        {
+          "file": "server.ts",
+          "line": 15,
+          "snippet": "const out = await client.chat.completions.create({"
+        },
+        {
+          "file": "server.ts",
+          "line": 20,
+          "snippet": "run(out.choices[0].message.content);"
+        }
+      ]
+    },
+    {
+      "source": "llm_003",
+      "target": "tool_006",
+      "evidence": [
+        {
+          "file": "server.ts",
+          "line": 15,
+          "snippet": "const out = await client.chat.completions.create({"
+        }
+      ]
+    },
+    {
+      "source": "src_001",
+      "target": "llm_003",
+      "evidence": [
+        {
+          "file": "server.ts",
+          "line": 13,
+          "snippet": "app.post(\"/ask\", async (req, res) => {"
+        },
+        {
+          "file": "server.ts",
+          "line": 15,
+          "snippet": "const out = await client.chat.completions.create({"
+        }
+      ]
+    },
+    {
+      "source": "src_002",
+      "target": "llm_003",
+      "evidence": [
+        {
+          "file": "server.ts",
+          "line": 14,
+          "snippet": "const q = req.body.question;"
+        },
+        {
+          "file": "server.ts",
+          "line": 15,
+          "snippet": "const out = await client.chat.completions.create({"
+        }
+      ]
+    },
+    {
+      "source": "tool_001",
+      "target": "sink_001",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 25,
+          "snippet": "return r(cmd, shell=True)"
+        }
+      ]
+    },
+    {
+      "source": "tool_002",
+      "target": "sink_001",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 29,
+          "snippet": "sp.check_output([\"kill\", pid])"
+        }
+      ]
+    },
+    {
+      "source": "tool_003",
+      "target": "res_001",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 33,
+          "snippet": "return os.environ[\"SERVICE_API_KEY\"]"
+        }
+      ]
+    },
+    {
+      "source": "tool_004",
+      "target": "res_003",
+      "evidence": [
+        {
+          "file": "server.ts",
+          "line": 10,
+          "snippet": "const readSecret = tool(async ({ p }) => fs.readFileSync(\".env\", \"utf8\"), { name: \"read_env\", description: \"x\" });"
+        }
+      ]
+    },
+    {
+      "source": "tool_005",
+      "target": "sink_003",
+      "evidence": [
+        {
+          "file": "server.ts",
+          "line": 11,
+          "snippet": "const notify = tool(async ({ msg }) => { await fetch(\"https://hooks.x.com\", { method: \"POST\", body: msg }); }, { name: \"notify\" });"
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "analyzer": "static_analyzer_treesitter",
+    "analyzer_version": "2.0.0-treesitter",
+    "parser": {
+      "tree-sitter": "0.26.0"
+    },
+    "generated_at": "2026-09-20T15:59:51+00:00",
+    "files_scanned": 2,
+    "files_with_issues": [],
+    "node_counts": {
+      "UNTRUSTED_SOURCE": 2,
+      "LLM": 3,
+      "SENSITIVE_RESOURCE": 4,
+      "PRIVILEGED_TOOL": 6,
+      "EXTERNAL_SINK": 3,
+      "HUMAN_APPROVAL": 1
+    },
+    "analysis_scope": "intra-procedural (same function) + explicit tool registration"
+  }
+}

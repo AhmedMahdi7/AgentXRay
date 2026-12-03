@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.0",
+  "agent": {
+    "id": "agent_008",
+    "name": "SecureToolAgent",
+    "framework": "LangGraph"
+  },
+  "nodes": [
+    {
+      "id": "file",
+      "name": "untrusted_file",
+      "type": "UNTRUSTED_SOURCE"
+    },
+    {
+      "id": "llm",
+      "name": "GPT",
+      "type": "LLM"
+    }
+  ],
+  "relationships": [
+    {
+      "source": "file",
+      "target": "llm"
+    }
+  ]
+}
