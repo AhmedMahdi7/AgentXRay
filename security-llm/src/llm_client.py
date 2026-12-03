@@ -1,11 +1,19 @@
 import os
+import sys
 from google import genai
 from google.genai import types
 
-API_KEY = os.environ.get("GEMINI_API_KEY", "AQ.Ab8RN6KNP88zrz1ZxHMVajf_m0rkpU10RQj6LWxwUoNpa0Z3Ng")
+# Get the API key
+API_KEY = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
 
+# Check if the key exists. If not, stop the program immediately.
+if not API_KEY:
+    print("\n❌ ERROR: GEMINI_API_KEY is not set in your environment.")
+    print("Please run: set GEMINI_API_KEY=your-actual-key-here\n")
+    sys.exit(1)
+
+# Initialize the client safely
 client = genai.Client(api_key=API_KEY)
-
 
 def call_llm(system_prompt, user_prompt):
     """
