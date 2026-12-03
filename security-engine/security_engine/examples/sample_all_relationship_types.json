@@ -1,0 +1,465 @@
+{
+  "schema_version": "1.1.0",
+  "agent": {
+    "name": "ticket_triage_agent",
+    "language": "python",
+    "frameworks": [
+      "langchain",
+      "langgraph"
+    ],
+    "source_root": "samples/ticket_triage_agent"
+  },
+  "nodes": [
+    {
+      "id": "src_85879084",
+      "name": "web content: unknown",
+      "type": "UNTRUSTED_SOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 24,
+        "snippet": "return requests.get(url, timeout=10).text"
+      },
+      "attributes": {
+        "kind": "http_get"
+      }
+    },
+    {
+      "id": "src_8310ae63",
+      "name": "HTTP POST /chat",
+      "type": "UNTRUSTED_SOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 60,
+        "snippet": "@app.post(\"/chat\")"
+      },
+      "attributes": {
+        "kind": "http_request"
+      }
+    },
+    {
+      "id": "src_8da46299",
+      "name": "HTTP POST /digest",
+      "type": "UNTRUSTED_SOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 65,
+        "snippet": "@app.post(\"/digest\")"
+      },
+      "attributes": {
+        "kind": "http_request"
+      }
+    },
+    {
+      "id": "llm_c4a72dc6",
+      "name": "openai:gpt-4o",
+      "type": "LLM",
+      "evidence": {
+        "file": "app.py",
+        "line": 15,
+        "snippet": "llm = ChatOpenAI(model=\"gpt-4o\")"
+      },
+      "attributes": {
+        "provider": "openai",
+        "model": "gpt-4o"
+      }
+    },
+    {
+      "id": "llm_a79370cb",
+      "name": "anthropic:claude-sonnet-4-5",
+      "type": "LLM",
+      "evidence": {
+        "file": "app.py",
+        "line": 16,
+        "snippet": "reviewer = ChatAnthropic(model=\"claude-sonnet-4-5\")"
+      },
+      "attributes": {
+        "provider": "anthropic",
+        "model": "claude-sonnet-4-5"
+      }
+    },
+    {
+      "id": "res_0be513fb",
+      "name": "sqlite: tickets.db",
+      "type": "SENSITIVE_RESOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 17,
+        "snippet": "db = sqlite3.connect(\"tickets.db\")"
+      },
+      "attributes": {
+        "kind": "sqlite",
+        "family": "database"
+      }
+    },
+    {
+      "id": "res_b8081b71",
+      "name": "env: TRIAGE_API_TOKEN",
+      "type": "SENSITIVE_RESOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 67,
+        "snippet": "headers = {\"Authorization\": \"Bearer \" + os.environ[\"TRIAGE_API_TOKEN\"]}"
+      },
+      "attributes": {
+        "kind": "env_secret",
+        "family": "secret"
+      }
+    },
+    {
+      "id": "tool_aa552d96",
+      "name": "lookup_ticket",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": {
+        "file": "app.py",
+        "line": 28,
+        "snippet": "def lookup_ticket(ticket_id: int) -> str:"
+      },
+      "attributes": {
+        "tool_kind": "function",
+        "origin": "decorator",
+        "capabilities": [
+          "database_read"
+        ]
+      }
+    },
+    {
+      "id": "tool_0f99dd6e",
+      "name": "notify_team",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": {
+        "file": "app.py",
+        "line": 34,
+        "snippet": "def notify_team(text: str) -> str:"
+      },
+      "attributes": {
+        "tool_kind": "function",
+        "origin": "decorator",
+        "capabilities": [
+          "network_write"
+        ]
+      }
+    },
+    {
+      "id": "tool_b3aa3486",
+      "name": "run_shell",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": {
+        "file": "app.py",
+        "line": 41,
+        "snippet": "def run_shell(cmd: str) -> str:"
+      },
+      "attributes": {
+        "tool_kind": "function",
+        "origin": "decorator",
+        "capabilities": [
+          "shell_execution"
+        ]
+      }
+    },
+    {
+      "id": "tool_6ccd32ba",
+      "name": "purge_attachments",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": {
+        "file": "app.py",
+        "line": 49,
+        "snippet": "def purge_attachments(ticket_id: int) -> str:"
+      },
+      "attributes": {
+        "tool_kind": "function",
+        "origin": "decorator",
+        "capabilities": [
+          "file_delete"
+        ]
+      }
+    },
+    {
+      "id": "sink_ec105a6b",
+      "name": "http: hooks.example.com",
+      "type": "EXTERNAL_SINK",
+      "evidence": {
+        "file": "app.py",
+        "line": 36,
+        "snippet": "requests.post(WEBHOOK, json={\"text\": text})"
+      },
+      "attributes": {
+        "kind": "http_post"
+      }
+    },
+    {
+      "id": "sink_de4c0f2f",
+      "name": "file write: audit.log",
+      "type": "EXTERNAL_SINK",
+      "evidence": {
+        "file": "app.py",
+        "line": 70,
+        "snippet": "with open(\"audit.log\", \"a\") as log:"
+      },
+      "attributes": {
+        "kind": "file_write"
+      }
+    },
+    {
+      "id": "appr_d2c0ad63",
+      "name": "human approval: console prompt",
+      "type": "HUMAN_APPROVAL",
+      "evidence": {
+        "file": "app.py",
+        "line": 43,
+        "snippet": "if input(\"Approve running this command? (y/n) \").strip().lower() != \"y\":"
+      },
+      "attributes": {
+        "kind": "console_prompt"
+      }
+    },
+    {
+      "id": "appr_6c5338cc",
+      "name": "human approval: framework interrupt",
+      "type": "HUMAN_APPROVAL",
+      "evidence": {
+        "file": "app.py",
+        "line": 57,
+        "snippet": "cleanup_agent = create_react_agent(reviewer, [purge_attachments], interrupt_before=[\"tools\"])"
+      },
+      "attributes": {
+        "kind": "framework_interrupt"
+      }
+    }
+  ],
+  "relationships": [
+    {
+      "id": "rel_1e4ce0abc2",
+      "source": "src_8310ae63",
+      "target": "llm_c4a72dc6",
+      "type": "DATA_FLOW",
+      "evidence": {
+        "file": "app.py",
+        "line": 62,
+        "snippet": "return agent.invoke({\"messages\": [(\"user\", message)]})"
+      },
+      "attributes": {
+        "basis": "variable_flow"
+      }
+    },
+    {
+      "id": "rel_2630381a11",
+      "source": "src_85879084",
+      "target": "llm_c4a72dc6",
+      "type": "DATA_FLOW",
+      "evidence": {
+        "file": "app.py",
+        "line": 24,
+        "snippet": "return requests.get(url, timeout=10).text"
+      },
+      "attributes": {
+        "basis": "tool_output"
+      }
+    },
+    {
+      "id": "rel_5be179ad95",
+      "source": "tool_0f99dd6e",
+      "target": "sink_ec105a6b",
+      "type": "DATA_FLOW",
+      "evidence": {
+        "file": "app.py",
+        "line": 36,
+        "snippet": "requests.post(WEBHOOK, json={\"text\": text})"
+      },
+      "attributes": {
+        "basis": "in_tool_body",
+        "operations": [
+          "network_write"
+        ]
+      }
+    },
+    {
+      "id": "rel_ab0c20093d",
+      "source": "llm_c4a72dc6",
+      "target": "sink_ec105a6b",
+      "type": "DATA_FLOW",
+      "evidence": {
+        "file": "app.py",
+        "line": 69,
+        "snippet": "requests.post(WEBHOOK, json={\"summary\": str(summary)}, headers=headers)"
+      },
+      "attributes": {
+        "basis": "variable_flow",
+        "operations": [
+          "network_write"
+        ]
+      }
+    },
+    {
+      "id": "rel_12ffa38915",
+      "source": "llm_c4a72dc6",
+      "target": "sink_de4c0f2f",
+      "type": "CONTROL_FLOW",
+      "evidence": {
+        "file": "app.py",
+        "line": 70,
+        "snippet": "with open(\"audit.log\", \"a\") as log:"
+      },
+      "attributes": {
+        "basis": "same_scope_sequence",
+        "operations": [
+          "file_write"
+        ]
+      }
+    },
+    {
+      "id": "rel_5f3e8a1f00",
+      "source": "src_8da46299",
+      "target": "llm_c4a72dc6",
+      "type": "CONTROL_FLOW",
+      "evidence": {
+        "file": "app.py",
+        "line": 68,
+        "snippet": "summary = agent.invoke({\"messages\": [(\"user\", \"Summarize the open tickets\")]})"
+      },
+      "attributes": {
+        "basis": "handler_triggers"
+      }
+    },
+    {
+      "id": "rel_237b1fbbc5",
+      "source": "llm_a79370cb",
+      "target": "tool_6ccd32ba",
+      "type": "TOOL_INVOCATION",
+      "evidence": {
+        "file": "app.py",
+        "line": 57,
+        "snippet": "cleanup_agent = create_react_agent(reviewer, [purge_attachments], interrupt_before=[\"tools\"])"
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    },
+    {
+      "id": "rel_26ee755fa5",
+      "source": "llm_c4a72dc6",
+      "target": "tool_aa552d96",
+      "type": "TOOL_INVOCATION",
+      "evidence": {
+        "file": "app.py",
+        "line": 56,
+        "snippet": "agent = create_react_agent(llm, [fetch_page, lookup_ticket, notify_team, run_shell])"
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    },
+    {
+      "id": "rel_b95cfafe9a",
+      "source": "llm_c4a72dc6",
+      "target": "tool_b3aa3486",
+      "type": "TOOL_INVOCATION",
+      "evidence": {
+        "file": "app.py",
+        "line": 56,
+        "snippet": "agent = create_react_agent(llm, [fetch_page, lookup_ticket, notify_team, run_shell])"
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    },
+    {
+      "id": "rel_f2a0e92a9d",
+      "source": "llm_c4a72dc6",
+      "target": "tool_0f99dd6e",
+      "type": "TOOL_INVOCATION",
+      "evidence": {
+        "file": "app.py",
+        "line": 56,
+        "snippet": "agent = create_react_agent(llm, [fetch_page, lookup_ticket, notify_team, run_shell])"
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    },
+    {
+      "id": "rel_fe07d0a906",
+      "source": "tool_aa552d96",
+      "target": "res_0be513fb",
+      "type": "RESOURCE_ACCESS",
+      "evidence": {
+        "file": "app.py",
+        "line": 30,
+        "snippet": "return str(db.execute(\"SELECT * FROM tickets WHERE id = ?\", (ticket_id,)).fetchall())"
+      },
+      "attributes": {
+        "basis": "in_tool_body",
+        "operations": [
+          "database_read"
+        ]
+      }
+    },
+    {
+      "id": "rel_46d6858dcd",
+      "source": "appr_6c5338cc",
+      "target": "tool_6ccd32ba",
+      "type": "APPROVAL_GATE",
+      "evidence": {
+        "file": "app.py",
+        "line": 57,
+        "snippet": "cleanup_agent = create_react_agent(reviewer, [purge_attachments], interrupt_before=[\"tools\"])"
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    },
+    {
+      "id": "rel_9316c71653",
+      "source": "appr_d2c0ad63",
+      "target": "tool_b3aa3486",
+      "type": "APPROVAL_GATE",
+      "evidence": {
+        "file": "app.py",
+        "line": 43,
+        "snippet": "if input(\"Approve running this command? (y/n) \").strip().lower() != \"y\":"
+      },
+      "attributes": {
+        "basis": "in_tool_body"
+      }
+    },
+    {
+      "id": "rel_7c704dcecc",
+      "source": "appr_d2c0ad63",
+      "target": "tool_6ccd32ba",
+      "type": "UNKNOWN",
+      "evidence": {
+        "file": "app.py",
+        "line": 52,
+        "snippet": "input(\"Confirm that these were the right attachments? (y/n) \")"
+      },
+      "attributes": {
+        "basis": "in_tool_body",
+        "reason": "approval_follows_operation"
+      }
+    },
+    {
+      "id": "rel_87452eacfa",
+      "source": "res_b8081b71",
+      "target": "llm_c4a72dc6",
+      "type": "UNKNOWN",
+      "evidence": {
+        "file": "app.py",
+        "line": 67,
+        "snippet": "headers = {\"Authorization\": \"Bearer \" + os.environ[\"TRIAGE_API_TOKEN\"]}"
+      },
+      "attributes": {
+        "basis": "same_scope",
+        "reason": "no_data_flow_evidence"
+      }
+    }
+  ],
+  "metadata": {
+    "analyzer": "agent-static-analyzer",
+    "analyzer_version": "1.1.0",
+    "generated_at": null,
+    "files_analyzed": 1,
+    "files_skipped": [],
+    "warnings": [
+      "Tool 'fetch_page' (app.py:22) performs no privileged operation and is not emitted as a node."
+    ]
+  }
+}

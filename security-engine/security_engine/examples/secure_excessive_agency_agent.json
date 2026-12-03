@@ -1,0 +1,36 @@
+{
+  "schema_version": "1.0",
+  "agent": {
+    "id": "agent_006",
+    "name": "ApprovedAdminAgent",
+    "framework": "LangGraph"
+  },
+  "nodes": [
+    {
+      "id": "llm",
+      "name": "GPT",
+      "type": "LLM"
+    },
+    {
+      "id": "approval",
+      "name": "human_approval",
+      "type": "HUMAN_APPROVAL"
+    },
+    {
+      "id": "delete",
+      "name": "delete_customer",
+      "type": "PRIVILEGED_TOOL"
+    }
+  ],
+  "relationships": [
+    {
+      "source": "llm",
+      "target": "approval"
+    },
+    {
+      "source": "approval",
+      "target": "delete",
+      "type": "APPROVAL_GATE"
+    }
+  ]
+}

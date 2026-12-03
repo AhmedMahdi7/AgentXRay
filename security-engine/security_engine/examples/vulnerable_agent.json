@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0",
+  "agent": {
+    "id": "agent_001",
+    "name": "CustomerAgent",
+    "framework": "LangGraph"
+  },
+  "nodes": [
+    {
+      "id": "email",
+      "name": "read_email",
+      "type": "UNTRUSTED_SOURCE"
+    },
+    {
+      "id": "llm",
+      "name": "GPT",
+      "type": "LLM"
+    },
+    {
+      "id": "db",
+      "name": "customer_db",
+      "type": "SENSITIVE_RESOURCE"
+    },
+    {
+      "id": "send",
+      "name": "send_email",
+      "type": "EXTERNAL_SINK"
+    }
+  ],
+  "relationships": [
+    {
+      "source": "email",
+      "target": "llm",
+      "type": "DATA_FLOW"
+    },
+    {
+      "source": "llm",
+      "target": "db",
+      "type": "RESOURCE_ACCESS"
+    },
+    {
+      "source": "db",
+      "target": "send",
+      "type": "DATA_FLOW"
+    }
+]
+}

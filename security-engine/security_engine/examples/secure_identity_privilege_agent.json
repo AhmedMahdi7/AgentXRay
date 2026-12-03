@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.0",
+  "agent": {
+    "id": "agent_010",
+    "name": "SecureIdentityAgent",
+    "framework": "LangGraph"
+  },
+  "nodes": [
+    {
+      "id": "input",
+      "name": "user_request",
+      "type": "UNTRUSTED_SOURCE"
+    },
+    {
+      "id": "llm",
+      "name": "GPT",
+      "type": "LLM"
+    },
+    {
+      "id": "service_identity",
+      "name": "ScopedServiceIdentity",
+      "type": "IDENTITY",
+      "privilege_level": "LOW"
+    },
+    {
+      "id": "database",
+      "name": "sensitive_database",
+      "type": "SENSITIVE_RESOURCE"
+    }
+  ],
+  "relationships": [
+    {
+      "source": "input",
+      "target": "llm"
+    },
+    {
+      "source": "llm",
+      "target": "service_identity"
+    },
+    {
+      "source": "service_identity",
+      "target": "database"
+    }
+  ]
+}

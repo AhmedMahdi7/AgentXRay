@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.2.0",
+  "agent": {
+    "id": "agent_007",
+    "name": "ToolMisuseAgent",
+    "framework": "LangGraph"
+  },
+  "nodes": [
+    {
+      "id": "file",
+      "name": "malicious_file",
+      "type": "UNTRUSTED_SOURCE"
+    },
+    {
+      "id": "llm",
+      "name": "GPT",
+      "type": "LLM"
+    },
+    {
+      "id": "dns",
+      "name": "dig",
+      "type": "PRIVILEGED_TOOL"
+    },
+    {
+      "id": "external",
+      "name": "external_dns",
+      "type": "EXTERNAL_SINK"
+    }
+  ],
+  "relationships": [
+    {
+      "source": "file",
+      "target": "llm",
+      "type": "DATA_FLOW"
+    },
+    {
+      "source": "llm",
+      "target": "dns",
+      "type": "TOOL_INVOCATION"
+    },
+    {
+      "source": "dns",
+      "target": "external",
+      "type": "DATA_FLOW"
+    }
+  ]
+}

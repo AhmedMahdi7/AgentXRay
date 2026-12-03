@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.0",
+  "agent": {
+    "id": "agent_005",
+    "name": "AutonomousAdminAgent",
+    "framework": "LangGraph"
+  },
+  "nodes": [
+    {
+      "id": "llm",
+      "name": "GPT",
+      "type": "LLM"
+    },
+    {
+      "id": "delete",
+      "name": "delete_customer",
+      "type": "PRIVILEGED_TOOL"
+    }
+  ],
+  "relationships": [
+    {
+      "source": "llm",
+      "target": "delete"
+    }
+  ]
+}
