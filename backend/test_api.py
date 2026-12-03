@@ -684,3 +684,77 @@ def test_full_assessment_background_integration(
     finally:
         app.dependency_overrides.pop(get_pipeline, None)
  
+
+def test_reject_invalid_ai_explanation(client, sample_data):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+
+    data["findings"][0]["ai_explanation"] = {
+        "explanation": "Test explanation"
+    }
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 422
+
+
+def test_reject_empty_ai_explanation(client, sample_data):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+
+    data["findings"][0]["ai_explanation"] = {
+        "explanation": "   ",
+        "attack_scenario": "Test scenario",
+        "mitigation": "Test mitigation",
+        "owasp_mapping": "Test mapping"
+    }
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 422
+
+
+def test_reject_parser_failure(client, sample_data):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+
+    data["findings"][0]["ai_explanation"] = {
+        "explanation": "Failed to parse response",
+        "attack_scenario": "Test scenario",
+        "mitigation": "Test mitigation",
+        "owasp_mapping": "Test mapping"
+    }
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 422
+
+
+def test_reject_invalid_dynamic_validation(client, sample_data):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+
+    data["findings"][0]["dynamic_validation"] = {
+        "schema_version": "1.2.0"
+    }
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 422
+
+
+def test_reject_null_enrichment(client, sample_data):
+    from copy import deepcopy
+
+    for field in ("ai_explanation", "dynamic_validation"):
+        data = deepcopy(sample_data)
+
+        data["findings"][0][field] = None
+
+        response = client.post("/reports", json=data)
+
+        assert response.status_code == 422

@@ -1,6 +1,11 @@
+
 from typing import Any, Literal
 from datetime import datetime
+
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from ai_explanation_schema import AIExplanationSchema
+from dynamic_validation_schema import DynamicValidationSchema
 
 
 class FindingSchema(BaseModel):
@@ -17,6 +22,22 @@ class FindingSchema(BaseModel):
     evidence_mapping: dict[str, Any]
     evidence_inventory: dict[str, Any]
     mitre_mapping: dict[str, Any]
+
+    @model_validator(mode="after")
+    def validate_enrichment(self):
+        extra = self.model_extra or {}
+
+        if "ai_explanation" in extra:
+            AIExplanationSchema.model_validate(
+                extra["ai_explanation"]
+            )
+
+        if "dynamic_validation" in extra:
+            DynamicValidationSchema.model_validate(
+                extra["dynamic_validation"]
+            )
+
+        return self
 
 
 class ReportSchema(BaseModel):
@@ -40,6 +61,7 @@ class ReportSchema(BaseModel):
 
         return self
 
+
 class AnalysisRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -51,6 +73,7 @@ class AnalysisRequest(BaseModel):
             raise ValueError("Source code cannot be empty")
 
         return self
+
 
 class AnalysisJobCreated(BaseModel):
     job_id: str

@@ -2,35 +2,9 @@
 from copy import deepcopy
 from typing import Callable
 
-from pydantic import BaseModel, ConfigDict, field_validator
 from schemas import ReportSchema
-
-
-class AIExplanationSchema(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-    explanation: str
-    attack_scenario: str
-    mitigation: str
-    owasp_mapping: str
-
-    @field_validator(
-        "explanation",
-        "attack_scenario",
-        "mitigation",
-        "owasp_mapping"
-    )
-    @classmethod
-    def validate_response(cls, value: str) -> str:
-        cleaned = value.strip()
-
-        if not cleaned:
-            raise ValueError("Empty LLM response field")
-
-        if cleaned.lower().startswith("failed to parse"):
-            raise ValueError("LLM response parsing failed")
-
-        return cleaned
+from ai_explanation_schema import AIExplanationSchema
+from dynamic_validation_schema import DynamicValidationSchema
 
 
 class SecurityLLMAdapter:
@@ -77,10 +51,6 @@ class SecurityLLMAdapter:
         return ReportSchema.model_validate(
             report
         ).model_dump(mode="json")
-
-
-
-from dynamic_validation_schema import DynamicValidationSchema
 
 
 class FullAssessmentAdapter:
@@ -133,4 +103,3 @@ class FullAssessmentAdapter:
         return ReportSchema.model_validate(
             report
         ).model_dump(mode="json")
- 
