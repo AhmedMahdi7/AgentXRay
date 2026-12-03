@@ -6,11 +6,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
 from database import Base, get_test_engine
-from main import app, get_db, get_session_factory
+from main import create_app, get_db, get_session_factory
 
 
 @pytest.fixture
 def client():
+    test_app = create_app()
     test_engine = get_test_engine()
 
     try:
@@ -29,19 +30,19 @@ def client():
             finally:
                 db.close()
 
-        app.dependency_overrides[get_db] = override_get_db
+        test_app.dependency_overrides[get_db] = override_get_db
 
-        app.dependency_overrides[get_session_factory] = (
+        test_app.dependency_overrides[get_session_factory] = (
             lambda: TestSessionLocal
         )
 
-        with TestClient(app) as test_client:
+        with TestClient(test_app) as test_client:
             yield test_client
 
     finally:
-        app.dependency_overrides.pop(get_db, None)
-        app.dependency_overrides.pop(get_session_factory, None)
+        test_app.dependency_overrides.clear()
         test_engine.dispose()
+
 
 
 @pytest.fixture
@@ -127,7 +128,7 @@ def test_analyze_success(client, sample_data):
 
     pipeline = AnalysisPipeline(analyzer, engine, llm)
 
-    app.dependency_overrides[get_pipeline] = lambda: pipeline
+    client.app.dependency_overrides[get_pipeline] = lambda: pipeline
 
     try:
         response = client.post(
@@ -157,7 +158,7 @@ def test_analyze_success(client, sample_data):
         assert len(findings.json()) == sample_data["findings_count"]
 
     finally:
-        app.dependency_overrides.pop(get_pipeline, None)
+        client.app.dependency_overrides.pop(get_pipeline, None)
 
 def test_analyze_not_configured(client):
     response = client.post(
@@ -181,7 +182,7 @@ def test_analyze_pipeline_failure(client):
 
     pipeline = AnalysisPipeline(analyzer, engine, llm)
 
-    app.dependency_overrides[get_pipeline] = lambda: pipeline
+    client.app.dependency_overrides[get_pipeline] = lambda: pipeline
 
     try:
         response = client.post(
@@ -199,7 +200,7 @@ def test_analyze_pipeline_failure(client):
         llm.assert_not_called()
 
     finally:
-        app.dependency_overrides.pop(get_pipeline, None)
+        client.app.dependency_overrides.pop(get_pipeline, None)
 
 @pytest.mark.parametrize("payload", [
     {},
@@ -213,7 +214,7 @@ def test_analyze_invalid_input(client, payload):
     from main import get_pipeline
 
     pipeline = Mock()
-    app.dependency_overrides[get_pipeline] = lambda: pipeline
+    client.app.dependency_overrides[get_pipeline] = lambda: pipeline
 
     try:
         response = client.post("/analyze", json=payload)
@@ -222,7 +223,7 @@ def test_analyze_invalid_input(client, payload):
         pipeline.run.assert_not_called()
 
     finally:
-        app.dependency_overrides.pop(get_pipeline, None)
+        client.app.dependency_overrides.pop(get_pipeline, None)
 
 
 def test_background_analysis_success(client, sample_data):
@@ -238,7 +239,7 @@ def test_background_analysis_success(client, sample_data):
 
     pipeline = AnalysisPipeline(analyzer, engine, llm)
 
-    app.dependency_overrides[get_pipeline] = lambda: pipeline
+    client.app.dependency_overrides[get_pipeline] = lambda: pipeline
 
     try:
         response = client.post(
@@ -277,7 +278,7 @@ def test_background_analysis_success(client, sample_data):
         llm.assert_called_once_with(engine.return_value)
 
     finally:
-        app.dependency_overrides.pop(get_pipeline, None)
+        client.app.dependency_overrides.pop(get_pipeline, None)
 
 
 def test_background_analysis_failure(client):
@@ -293,7 +294,7 @@ def test_background_analysis_failure(client):
 
     pipeline = AnalysisPipeline(analyzer, engine, llm)
 
-    app.dependency_overrides[get_pipeline] = lambda: pipeline
+    client.app.dependency_overrides[get_pipeline] = lambda: pipeline
 
     try:
         response = client.post(
@@ -324,7 +325,7 @@ def test_background_analysis_failure(client):
         llm.assert_not_called()
 
     finally:
-        app.dependency_overrides.pop(get_pipeline, None)
+        client.app.dependency_overrides.pop(get_pipeline, None)
 
 
 def test_background_analysis_atomic_transaction(
@@ -361,7 +362,7 @@ def test_background_analysis_atomic_transaction(
         failing_update
     )
 
-    app.dependency_overrides[get_pipeline] = lambda: pipeline
+    client.app.dependency_overrides[get_pipeline] = lambda: pipeline
 
     try:
         response = client.post(
@@ -388,7 +389,7 @@ def test_background_analysis_atomic_transaction(
         assert saved.status_code == 404
 
     finally:
-        app.dependency_overrides.pop(get_pipeline, None)
+        client.app.dependency_overrides.pop(get_pipeline, None)
 
 
 def test_background_analysis_job_not_found(client):
@@ -416,7 +417,7 @@ def test_background_analysis_invalid_input(client, payload):
 
     pipeline = Mock()
 
-    app.dependency_overrides[get_pipeline] = lambda: pipeline
+    client.app.dependency_overrides[get_pipeline] = lambda: pipeline
 
     try:
         response = client.post(
@@ -428,7 +429,7 @@ def test_background_analysis_invalid_input(client, payload):
         pipeline.run.assert_not_called()
 
     finally:
-        app.dependency_overrides.pop(get_pipeline, None)
+        client.app.dependency_overrides.pop(get_pipeline, None)
 
 
 def test_background_analysis_not_configured(client):
@@ -537,7 +538,7 @@ def test_full_assessment_background_integration(
     from copy import deepcopy
     from unittest.mock import Mock
 
-    from main import app, get_pipeline
+    from main import get_pipeline
     from pipeline import AnalysisPipeline
     from security_llm_adapter import FullAssessmentAdapter
 
@@ -605,7 +606,7 @@ def test_full_assessment_background_integration(
         adapter
     )
 
-    app.dependency_overrides[get_pipeline] = lambda: pipeline
+    client.app.dependency_overrides[get_pipeline] = lambda: pipeline
 
     try:
         source_code = "print('AgentXRay integration test')"
@@ -682,7 +683,7 @@ def test_full_assessment_background_integration(
         )
 
     finally:
-        app.dependency_overrides.pop(get_pipeline, None)
+        client.app.dependency_overrides.pop(get_pipeline, None)
  
 
 def test_reject_invalid_ai_explanation(client, sample_data):
@@ -960,3 +961,180 @@ def test_request_size_limit_without_content_length():
         assert app_called is False
 
     asyncio.run(run_test())
+
+
+def test_analyze_rate_limit(client):
+    for _ in range(5):
+        response = client.post(
+            "/analyze",
+            json={"source_code": "print('Hello')"}
+        )
+
+        assert response.status_code == 503
+
+    response = client.post(
+        "/analyze",
+        json={"source_code": "print('Hello')"}
+    )
+
+    assert response.status_code == 429
+    assert "Retry-After" in response.headers
+
+
+def test_analysis_job_rate_limit(client):
+    for _ in range(5):
+        response = client.post(
+            "/analysis-jobs",
+            json={"source_code": "print('Hello')"}
+        )
+
+        assert response.status_code == 503
+
+    response = client.post(
+        "/analysis-jobs",
+        json={"source_code": "print('Hello')"}
+    )
+
+    assert response.status_code == 429
+
+
+def test_get_rate_limit(client):
+    for _ in range(120):
+        response = client.get("/health")
+
+        assert response.status_code == 200
+
+    response = client.get("/health")
+
+    assert response.status_code == 429
+
+
+def test_rate_limit_cors_headers(client):
+    for _ in range(5):
+        client.post(
+            "/analyze",
+            json={"source_code": "print('Hello')"}
+        )
+
+    response = client.post(
+        "/analyze",
+        json={"source_code": "print('Hello')"},
+        headers={"Origin": "http://localhost:3000"}
+    )
+
+    assert response.status_code == 429
+
+    assert response.headers.get(
+        "access-control-allow-origin"
+    ) == "http://localhost:3000"
+
+
+def test_rate_limit_separate_endpoints(client):
+    for _ in range(5):
+        response = client.post(
+            "/analyze",
+            json={"source_code": "print('Hello')"}
+        )
+
+        assert response.status_code == 503
+
+    response = client.post(
+        "/analyze",
+        json={"source_code": "print('Hello')"}
+    )
+
+    assert response.status_code == 429
+
+    response = client.post(
+        "/analysis-jobs",
+        json={"source_code": "print('Hello')"}
+    )
+
+    assert response.status_code == 503
+
+
+def test_rate_limit_window_expiration(client, monkeypatch):
+    import rate_limit_middleware
+
+    clock = [1000.0]
+
+    monkeypatch.setattr(
+        rate_limit_middleware,
+        "time",
+        type("FakeClock", (), {
+            "monotonic": staticmethod(lambda: clock[0])
+        })
+    )
+
+    for _ in range(5):
+        response = client.post(
+            "/analyze",
+            json={"source_code": "print('Hello')"}
+        )
+        assert response.status_code == 503
+
+    response = client.post(
+        "/analyze",
+        json={"source_code": "print('Hello')"}
+    )
+    assert response.status_code == 429
+
+    clock[0] += 61
+
+    response = client.post(
+        "/analyze",
+        json={"source_code": "print('Hello')"}
+    )
+    assert response.status_code == 503
+
+
+def test_rate_limit_separate_ips():
+    from fastapi.testclient import TestClient
+    from main import create_app
+
+    test_app = create_app()
+
+    with TestClient(
+        test_app,
+        client=("192.0.2.1", 50000)
+    ) as first_client:
+
+        for _ in range(5):
+            response = first_client.post(
+                "/analyze",
+                json={"source_code": "print('Hello')"}
+            )
+            assert response.status_code == 503
+
+        response = first_client.post(
+            "/analyze",
+            json={"source_code": "print('Hello')"}
+        )
+        assert response.status_code == 429
+
+        with TestClient(
+            test_app,
+            client=("192.0.2.2", 50000)
+        ) as second_client:
+
+            response = second_client.post(
+                "/analyze",
+                json={"source_code": "print('Hello')"}
+            )
+            assert response.status_code == 503
+
+
+def test_report_rate_limit(client):
+    for _ in range(20):
+        response = client.post(
+            "/reports",
+            json={}
+        )
+        assert response.status_code == 422
+
+    response = client.post(
+        "/reports",
+        json={}
+    )
+
+    assert response.status_code == 429
