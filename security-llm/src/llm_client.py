@@ -3,6 +3,7 @@ import sys
 from google import genai
 from google.genai import types
 
+
 # Get the API key
 API_KEY = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
 
@@ -13,6 +14,7 @@ if not API_KEY:
     sys.exit(1)
 
 # Initialize the client safely
+API_KEY = os.environ["GEMINI_API_KEY"]
 client = genai.Client(api_key=API_KEY)
 
 def call_llm(system_prompt, user_prompt):
