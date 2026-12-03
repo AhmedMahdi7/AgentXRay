@@ -2,8 +2,7 @@ import os
 from google import genai
 from google.genai import types
 
-API_KEY = os.environ.get("GEMINI_API_KEY", "AQ.Ab8RN6KNP88zrz1ZxHMVajf_m0rkpU10RQj6LWxwUoNpa0Z3Ng")
-
+API_KEY = os.environ["GEMINI_API_KEY"]
 client = genai.Client(api_key=API_KEY)
 
 
