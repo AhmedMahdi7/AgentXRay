@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Activity,
   AlertTriangle,
@@ -24,7 +24,93 @@ import {
 import '@xyflow/react/dist/style.css'
 
 import AttackNode from '../components/attack-path/AttackNode.jsx'
-import { attackPaths } from '../data/attackPathData.js'
+import { apiService } from '../services/api.js'
+import { normalizeArray } from '../services/reportMapper.js'
+
+function buildAttackPaths(findings) {
+  return findings
+    .filter(f => Array.isArray(f.attack_path) && f.attack_path.length > 0)
+    .map(f => {
+      const ids = [...new Set(f.attack_path)]
+      const mapping = f.evidence_mapping || {}
+      const relationships = mapping.relationships || []
+
+      const nodes = ids.map((id, index) => {
+        const mapped = (mapping.nodes || []).find(
+          n => n.source_id === id
+        )
+
+        const evidence = mapped?.evidence || []
+
+        return {
+          id,
+          type: 'agentxray',
+          position: {
+            x: index * 300,
+            y: 100,
+          },
+          data: {
+            label: id,
+            category: mapped?.source_type || 'Path component',
+            severity: 'Unknown',
+            icon: 'workflow',
+            findingId: f.finding_id,
+            description: evidence.length
+              ? evidence.map(e =>
+                  `${e.file || 'Unknown file'}:${e.line ?? '?'} - ${e.snippet || ''}`
+                ).join('\n')
+              : 'No mapped source evidence available.',
+          },
+        }
+      })
+
+      const edges = relationships
+        .filter(r =>
+          ids.includes(r.source_node) &&
+          ids.includes(r.target_node)
+        )
+        .map((r, index) => ({
+          id: `${f.finding_id}-edge-${index}`,
+          source: r.source_node,
+          target: r.target_node,
+          label: r.relationship_type || 'Relationship',
+          type: 'smoothstep',
+          animated: false,
+          style: {
+            stroke: '#64748b',
+            strokeWidth: 2,
+          },
+          labelStyle: {
+            fill: '#cbd5e1',
+            fontSize: 10,
+          },
+          labelBgStyle: {
+            fill: '#111b2b',
+          },
+          markerEnd: {
+            type: 'arrowclosed',
+            color: '#64748b',
+          },
+        }))
+
+      return {
+        id: f.finding_id,
+        title: (f.type || 'Security finding').replaceAll('_', ' '),
+        severity: f.severity
+          ? f.severity.charAt(0).toUpperCase() + f.severity.slice(1).toLowerCase()
+          : 'Unknown',
+        riskScore: f.risk_score ?? null,
+        summary: f.reason || 'No finding description available.',
+        entryPoint: f.attack_path[0],
+        findingCount: 1,
+        relatedFindings: [f.finding_id],
+        nodes,
+        edges,
+        steps: f.attack_path.map(id => `Path component: ${id}`),
+        impact: 'This path represents a potential security finding based on analysis evidence.',
+      }
+    })
+}
 
 const nodeTypes = {
   agentxray: AttackNode,
@@ -35,6 +121,7 @@ const severityColors = {
   High: '#f97316',
   Medium: '#eab308',
   Low: '#94a3b8',
+  Unknown: '#64748b',
 }
 
 function StatCard({ icon: Icon, label, value, description }) {
@@ -73,32 +160,98 @@ function SeverityPill({ severity }) {
 
 export default function AttackPaths() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const requestedReportId = searchParams.get('report_id')
 
-  const [activePathId, setActivePathId] = useState(attackPaths[0].id)
-  const activePath = useMemo(
-    () => attackPaths.find((path) => path.id === activePathId) || attackPaths[0],
-    [activePathId],
-  )
-
-  const [nodes, setNodes, onNodesChange] = useNodesState(activePath.nodes)
-  const [edges, setEdges, onEdgesChange] = useEdgesState(activePath.edges)
-  const [selectedNode, setSelectedNode] = useState(activePath.nodes[0])
+  const [reportId, setReportId] = useState(null)
+  const [attackPaths, setAttackPaths] = useState([])
+  const [activePathId, setActivePathId] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
   useEffect(() => {
-    setNodes(activePath.nodes)
-    setEdges(activePath.edges)
-    setSelectedNode(activePath.nodes[0])
+    let cancelled = false
+
+    async function loadPaths() {
+      setLoading(true)
+      setError('')
+      setAttackPaths([])
+      setActivePathId(null)
+
+      try {
+        const reports = requestedReportId
+          ? []
+          : normalizeArray(await apiService.getReports())
+
+        const id = requestedReportId || reports[0]?.id
+
+        if (!id) {
+          throw new Error('No security reports available.')
+        }
+
+        const response = await apiService.getReport(id)
+        const report = response.data
+        const findings = normalizeArray(report.findings)
+        const paths = buildAttackPaths(findings)
+
+        if (!cancelled) {
+          setReportId(id)
+          setAttackPaths(paths)
+          setActivePathId(paths[0]?.id || null)
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err.message || 'Unable to load attack paths.')
+        }
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+
+    loadPaths()
+
+    return () => {
+      cancelled = true
+    }
+  }, [requestedReportId])
+
+  const activePath = useMemo(
+    () => attackPaths.find(p => p.id === activePathId) || attackPaths[0],
+    [attackPaths, activePathId],
+  )
+
+  const [nodes, setNodes, onNodesChange] = useNodesState([])
+  const [edges, setEdges, onEdgesChange] = useEdgesState([])
+  const [selectedNode, setSelectedNode] = useState(null)
+
+  useEffect(() => {
+    setNodes(activePath?.nodes || [])
+    setEdges(activePath?.edges || [])
+    setSelectedNode(activePath?.nodes?.[0] || null)
   }, [activePath, setNodes, setEdges])
 
-  const criticalNodes = activePath.nodes.filter(
-    (node) => node.data.severity === 'Critical',
-  ).length
+  if (loading) {
+    return <div className="surface p-6">Loading attack paths...</div>
+  }
+
+  if (error) {
+    return <div className="surface p-6 text-rose-300">{error}</div>
+  }
+
+  if (!activePath) {
+    return (
+      <div className="surface p-6">
+        No attack paths were reported for this assessment.
+        This does not establish that the agent is secure.
+      </div>
+    )
+  }
 
   const handleNodeClick = (_event, node) => {
     setSelectedNode(node)
   }
 
-  const selectedSeverity = selectedNode?.data?.severity || 'Low'
+  const selectedSeverity = selectedNode?.data?.severity || 'Unknown'
   const selectedFinding = selectedNode?.data?.findingId
 
   return (
@@ -121,7 +274,7 @@ export default function AttackPaths() {
 
         <div className="flex items-center gap-2 self-start rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-xs text-amber-300 lg:self-auto">
           <Info size={15} />
-          Demonstration data
+          Report #{reportId}
         </div>
       </div>
 
@@ -131,19 +284,19 @@ export default function AttackPaths() {
           icon={Network}
           label="Attack paths"
           value={attackPaths.length}
-          description="Available demo scenarios"
+          description="Paths reported by the security engine"
         />
         <StatCard
           icon={AlertTriangle}
-          label="Critical nodes"
-          value={criticalNodes}
+          label="Path components"
+          value={activePath.nodes.length}
           description="In the selected path"
         />
         <StatCard
           icon={Target}
           label="Risk score"
-          value={`${activePath.riskScore}/100`}
-          description="Illustrative scenario score"
+          value={activePath.riskScore == null ? 'N/A' : String(activePath.riskScore) + '/100'}
+          description="Associated finding risk score"
         />
         <StatCard
           icon={Activity}
@@ -257,7 +410,7 @@ export default function AttackPaths() {
           </div>
 
           <div className="h-[540px] w-full bg-[#0b1320]">
-            <ReactFlow
+            <ReactFlow key={activePath.id}
               nodes={nodes}
               edges={edges}
               nodeTypes={nodeTypes}
@@ -329,13 +482,13 @@ export default function AttackPaths() {
               </div>
 
               <div className="flex items-center justify-between rounded-lg border border-line bg-ink/40 p-3">
-                <span className="text-sm text-slate-400">Severity</span>
+                <span className="text-sm text-slate-400">Component severity</span>
                 <SeverityPill severity={selectedSeverity} />
               </div>
 
               <div>
                 <p className="text-xs font-semibold text-slate-300">
-                  Component description
+                  Mapped source evidence
                 </p>
                 <p className="mt-2 text-sm leading-relaxed text-slate-400">
                   {selectedNode.data.description}
@@ -350,7 +503,7 @@ export default function AttackPaths() {
                   </p>
                   <button
                     type="button"
-                    onClick={() => navigate('/results')}
+                    onClick={() => navigate(`/results?report_id=${encodeURIComponent(reportId)}`)}
                     className="mt-3 inline-flex items-center gap-2 text-xs font-semibold text-accent hover:text-white"
                   >
                     Open results <ArrowRight size={13} />
@@ -380,7 +533,7 @@ export default function AttackPaths() {
         </div>
 
         <p className="mt-1 text-xs text-slate-500">
-          A simplified explanation of the selected demonstration scenario.
+          Ordered components reported in the selected attack path.
         </p>
 
         <div className="mt-4 space-y-3">
@@ -412,9 +565,7 @@ export default function AttackPaths() {
               Potential impact — not a confirmed compromise
             </p>
             <p className="mt-1 text-xs leading-relaxed text-slate-400">
-              {activePath.impact} This graph is illustrative demo data and
-              should be replaced with paths generated from actual analysis
-              results before being used as an assessment conclusion.
+              {activePath.impact} Graph relationships do not prove successful exploitation.
             </p>
           </div>
         </div>
@@ -429,7 +580,7 @@ export default function AttackPaths() {
           <div>
             <h2 className="font-semibold text-slate-100">Related report findings</h2>
             <p className="mt-1 text-xs text-slate-500">
-              Findings associated with this demonstration attack path:{' '}
+              Findings associated with this reported attack path:{' '}
               <span className="font-mono text-slate-300">
                 {activePath.relatedFindings.join(', ')}
               </span>
@@ -439,7 +590,7 @@ export default function AttackPaths() {
 
         <button
           type="button"
-          onClick={() => navigate('/results')}
+          onClick={() => navigate(`/results?report_id=${encodeURIComponent(reportId)}`)}
           className="secondary-btn inline-flex items-center justify-center gap-2"
         >
           View results <ArrowRight size={15} />

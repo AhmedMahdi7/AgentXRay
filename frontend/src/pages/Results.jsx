@@ -22,49 +22,52 @@ import {
   XCircle,
 } from 'lucide-react'
 
-import {
-  findings as mockFindings,
-  reportSummary as mockReport,
-  validationSummary as mockValidation,
-} from '../data/mockData.js'
+import { mapReport, normalizeArray } from '../services/reportMapper.js'
 
 import SeverityBadge from '../components/ui/SeverityBadge.jsx'
-import { apiService, USE_MOCK_DATA } from '../services/api.js'
+import { apiService } from '../services/api.js'
 
-const severityOptions = ['All', 'Critical', 'High', 'Medium', 'Low']
+const severityOptions = ['All', 'Critical', 'High', 'Medium', 'Low', 'Unknown']
 
 const validationStyles = {
-  Passed: {
+  EXPLOIT_FAILED: {
     color: 'text-accent',
     background: 'bg-accent/10 border-accent/20',
-    icon: CheckCircle2,
+    icon: ShieldCheck,
   },
-  Failed: {
+  EXPLOIT_CONFIRMED: {
     color: 'text-rose-300',
     background: 'bg-rose-400/10 border-rose-400/20',
+    icon: ShieldAlert,
+  },
+  'Execution failed': {
+    color: 'text-amber-300',
+    background: 'bg-amber-400/10 border-amber-400/20',
     icon: XCircle,
   },
-  'Not tested': {
-    color: 'text-slate-400',
-    background: 'bg-white/[.04] border-line',
-    icon: AlertCircle,
-  },
-  Partial: {
+  INCONCLUSIVE: {
     color: 'text-amber-300',
     background: 'bg-amber-400/10 border-amber-400/20',
     icon: AlertCircle,
   },
+  'Not tested': {
+    color: 'text-slate-400',
+    background: 'bg-slate-400/10 border-slate-400/20',
+    icon: FlaskConical,
+  },
+  PARTIAL: {
+    color: 'text-amber-300',
+    background: 'bg-amber-400/10 border-amber-400/20',
+    icon: AlertCircle,
+  },
+  COMPLETED: {
+    color: 'text-sky-300',
+    background: 'bg-sky-400/10 border-sky-400/20',
+    icon: CheckCircle2,
+  },
 }
 
-function normalizeArray(response) {
-  const data = response?.data?.data ?? response?.data ?? response
 
-  if (Array.isArray(data)) return data
-  if (Array.isArray(data?.findings)) return data.findings
-  if (Array.isArray(data?.results)) return data.results
-
-  return []
-}
 
 function StatCard({ label, value, description, icon: Icon, color }) {
   return (
@@ -82,7 +85,7 @@ function StatCard({ label, value, description, icon: Icon, color }) {
 }
 
 function RiskGauge({ score, level }) {
-  const safeScore = Math.min(100, Math.max(0, Number(score) || 0))
+  const safeScore = score == null ? null : Math.min(100, Math.max(0, Number(score)))
   const color = safeScore >= 80
     ? '#fb7185'
     : safeScore >= 60
@@ -101,7 +104,7 @@ function RiskGauge({ score, level }) {
       >
         <div className="absolute inset-[7px] grid place-items-center rounded-full bg-panel">
           <div className="text-center">
-            <div className="text-2xl font-bold text-white">{safeScore}</div>
+            <div className="text-2xl font-bold text-white">{safeScore ?? 'N/A'}</div>
             <div className="text-[9px] text-slate-500">/ 100</div>
           </div>
         </div>
@@ -138,25 +141,16 @@ export default function Results() {
 
   const requestedReportId = searchParams.get('report_id')
 
-  const [report, setReport] = useState(mockReport)
-  const [items, setItems] = useState(mockFindings)
-  const [selectedId, setSelectedId] = useState(mockFindings[0]?.id)
+  const [report, setReport] = useState(null)
+  const [items, setItems] = useState([])
+  const [selectedId, setSelectedId] = useState(null)
   const [search, setSearch] = useState('')
   const [severity, setSeverity] = useState('All')
-  const [loading, setLoading] = useState(!USE_MOCK_DATA)
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
   useEffect(() => {
-    if (USE_MOCK_DATA) {
-      setReport({
-        ...mockReport,
-        id: requestedReportId || mockReport.id,
-      })
-      setItems(mockFindings)
-      setSelectedId(mockFindings[0]?.id)
-      setLoading(false)
-      return
-    }
+
 
     let active = true
 
@@ -165,7 +159,15 @@ export default function Results() {
       setError('')
 
       try {
-        const reportId = requestedReportId || mockReport.id
+        const reports = requestedReportId
+          ? []
+          : normalizeArray(await apiService.getReports())
+
+        const reportId = requestedReportId || reports[0]?.id
+
+        if (!reportId) {
+          throw new Error('No security reports are available yet.')
+        }
 
         const [reportResponse, findingsResponse] = await Promise.all([
           apiService.getReport(reportId),
@@ -181,14 +183,11 @@ export default function Results() {
 
         const findingsData = normalizeArray(findingsResponse)
 
-        setReport({
-          ...mockReport,
-          ...reportData,
-          id: reportData.id || reportData.report_id || reportId,
-        })
+        const mapped = mapReport(reportData, reportId, findingsData)
 
-        setItems(findingsData)
-        setSelectedId(findingsData[0]?.id || findingsData[0]?.finding_id)
+        setReport(mapped)
+        setItems(mapped.findings)
+        setSelectedId(mapped.findings[0]?.id)
       } catch (err) {
         if (active) {
           setError(
@@ -240,7 +239,7 @@ export default function Results() {
       String(item.severity).toLowerCase() === level.toLowerCase()
     ).length
 
-  const validation = report.validation || mockValidation
+  const validation = report?.validation || {}
 
   if (loading) {
     return (
@@ -251,6 +250,13 @@ export default function Results() {
     )
   }
 
+  if (error || !report) {
+    return (
+      <div className="surface p-6 text-sm text-rose-300">
+        {error || 'No security report available.'}
+      </div>
+    )
+  }
   return (
     <div className="mx-auto max-w-7xl space-y-6">
 
@@ -268,7 +274,7 @@ export default function Results() {
 
         <button
           type="button"
-          onClick={() => navigate('/attack-paths')}
+          onClick={() => navigate(`/attack-paths?report_id=${encodeURIComponent(report.id)}`)}
           className="secondary-btn"
         >
           <Target size={15} />
@@ -302,14 +308,14 @@ export default function Results() {
 
         <span className="inline-flex w-fit items-center gap-2 rounded-full border border-accent/20 bg-accent/10 px-3 py-1.5 text-[11px] font-semibold text-accent">
           <CheckCircle2 size={13} />
-          {report.status || 'Completed'}
+          {report.status || 'Unknown'}
         </span>
       </section>
 
       {/* Risk and summary */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <RiskGauge
-          score={report.riskScore ?? report.risk_score ?? 0}
+          score={report.riskScore}
           level={report.riskLevel || report.risk_level}
         />
 
@@ -331,8 +337,8 @@ export default function Results() {
 
         <StatCard
           label="Validation"
-          value={validation.status || 'Partial'}
-          description={`${validation.passed ?? 0} passed · ${validation.failed ?? 0} failed`}
+          value={validation.status || 'Not tested'}
+          description={`${validation.completed ?? 'N/A'} completed · ${validation.failed ?? 'N/A'} execution failed`}
           icon={FlaskConical}
           color="text-sky-300"
         />
@@ -357,7 +363,7 @@ export default function Results() {
             { name: 'Critical', color: '#fb7185' },
             { name: 'High', color: '#fb923c' },
             { name: 'Medium', color: '#facc15' },
-            { name: 'Low', color: '#36d6b5' },
+            { name: 'Low', color: '#36d6b5' }, { name: 'Unknown', color: '#64748b' },
           ].map(item => {
             const count = getSeverityCount(item.name)
             const width = items.length ? (count / items.length) * 100 : 0
@@ -377,7 +383,7 @@ export default function Results() {
             { name: 'Critical', color: '#fb7185' },
             { name: 'High', color: '#fb923c' },
             { name: 'Medium', color: '#facc15' },
-            { name: 'Low', color: '#36d6b5' },
+            { name: 'Low', color: '#36d6b5' }, { name: 'Unknown', color: '#64748b' },
           ].map(item => (
             <div key={item.name} className="flex items-center gap-2">
               <span className="h-2 w-2 rounded-full" style={{ backgroundColor: item.color }} />
@@ -532,7 +538,7 @@ export default function Results() {
               <div className="rounded-lg border border-rose-400/15 bg-rose-400/[.035] p-4">
                 <div className="flex items-center gap-2 text-xs font-semibold text-rose-200">
                   <AlertCircle size={15} />
-                  Potential security impact
+                  AI-generated attack scenario
                 </div>
                 <p className="mt-2 text-xs leading-6 text-slate-400">
                   {selected.impact || 'Impact details are not available.'}
@@ -546,7 +552,7 @@ export default function Results() {
                   AI-generated explanation
                 </div>
                 <p className="mt-2 text-sm leading-6 text-slate-400">
-                  {selected.explanation || selected.description || 'No additional explanation available.'}
+                  {selected.explanation || 'No additional explanation available.'}
                 </p>
               </div>
 
@@ -634,7 +640,7 @@ export default function Results() {
               <div className="border-t border-line pt-4">
                 <button
                   type="button"
-                  onClick={() => navigate('/attack-paths')}
+                  onClick={() => navigate(`/attack-paths?report_id=${encodeURIComponent(report.id)}`)}
                   className="secondary-btn w-full"
                 >
                   Explore related attack paths
@@ -665,29 +671,29 @@ export default function Results() {
               Results of dynamic security checks associated with this assessment.
             </p>
           </div>
-          <ValidationBadge status={validation.status || 'Partial'} />
+          <ValidationBadge status={validation.status || 'Not tested'} />
         </div>
 
         <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[
             {
-              label: 'Tests executed',
-              value: validation.testsRun ?? validation.total ?? 0,
+              label: 'Findings submitted for validation',
+              value: validation.total ?? 'N/A',
               color: 'text-white',
             },
             {
-              label: 'Passed',
-              value: validation.passed ?? 0,
+              label: 'Completed',
+              value: validation.completed ?? 'N/A',
               color: 'text-accent',
             },
             {
-              label: 'Failed',
-              value: validation.failed ?? 0,
+              label: 'Execution failed',
+              value: validation.failed ?? 'N/A',
               color: 'text-rose-300',
             },
             {
-              label: 'Skipped',
-              value: validation.skipped ?? 0,
+              label: 'Inconclusive',
+              value: validation.inconclusive ?? 'N/A',
               color: 'text-slate-400',
             },
           ].map(stat => (

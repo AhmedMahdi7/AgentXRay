@@ -8,8 +8,8 @@ import {
 } from 'lucide-react'
 import { apiService, USE_MOCK_DATA } from '../services/api.js'
 
-const MAX_FILE_SIZE = 25 * 1024 * 1024
-const ACCEPTED_EXTENSIONS = ['py', 'js', 'jsx', 'ts', 'tsx', 'zip', 'txt', 'json']
+const MAX_FILE_SIZE = 400000
+const ACCEPTED_EXTENSIONS = ['py']
 
 const assessmentOptions = [
   { id: 'prompt-injection', label: 'Prompt injection', description: 'Untrusted instructions and retrieved content' },
@@ -47,7 +47,7 @@ function getLanguageFromFile(fileName = '') {
 }
 
 function getErrorMessage(error) {
-  return error?.response?.data?.detail ||
+  return (typeof error?.response?.data?.detail === 'string' ? error.response.data.detail : null) ||
     error?.response?.data?.message ||
     error?.message ||
     'Something went wrong. Please try again.'
@@ -61,7 +61,7 @@ export default function Analysis() {
   const [mode, setMode] = useState('upload')
   const [file, setFile] = useState(null)
   const [code, setCode] = useState('')
-  const [language, setLanguage] = useState('auto')
+  const [language, setLanguage] = useState('python')
   const [selectedChecks, setSelectedChecks] = useState(
     assessmentOptions.map(option => option.id)
   )
@@ -148,7 +148,7 @@ export default function Analysis() {
     }
 
     if (candidate.size > MAX_FILE_SIZE) {
-      setError('File is larger than 25 MB. Please choose a smaller file.')
+      setError('File exceeds the 400 KB upload limit.')
       return
     }
 
@@ -297,7 +297,7 @@ export default function Analysis() {
                   ref={fileInputRef}
                   type="file"
                   className="hidden"
-                  accept=".py,.js,.jsx,.ts,.tsx,.zip,.txt,.json"
+                  accept=".py"
                   onChange={event => validateFile(event.target.files?.[0])}
                   onClick={event => event.stopPropagation()}
                 />
@@ -311,11 +311,11 @@ export default function Analysis() {
                 </span>
 
                 <span className="mt-2 text-xs text-slate-500">
-                  Python, JavaScript, TypeScript, JSON, TXT, or ZIP
+                  Python (.py) files only
                 </span>
 
                 <span className="mt-1 text-[11px] text-slate-600">
-                  Maximum file size: 25 MB
+                  Maximum source length: 100,000 characters
                 </span>
 
                 {file && (
@@ -367,7 +367,7 @@ export default function Analysis() {
                   id="source-code"
                   className="field min-h-64 resize-y font-mono text-xs leading-6"
                   placeholder={'# Paste your AI agent source code here\n\nfrom your_agent import Agent\n\nagent = Agent(...)'}
-                  value={code}
+                  value={code} maxLength={100000}
                   onChange={event => setCode(event.target.value)}
                   spellCheck="false"
                 />
@@ -388,12 +388,12 @@ export default function Analysis() {
                     onChange={event => setLanguage(event.target.value)}
                     className="field appearance-none pr-9"
                   >
-                    <option value="auto">Auto detect</option>
+
                     <option value="python">Python</option>
-                    <option value="javascript">JavaScript</option>
-                    <option value="typescript">TypeScript</option>
-                    <option value="json">JSON</option>
-                    <option value="other">Other</option>
+
+
+
+
                   </select>
                   <ChevronDown size={15} className="pointer-events-none absolute right-3 top-3 text-slate-500" />
                 </div>
@@ -415,21 +415,11 @@ export default function Analysis() {
                     Assessment checks
                   </h3>
                   <p className="mt-1 text-xs text-slate-500">
-                    Choose the security areas to include.
+                    All available security checks are included automatically.
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setSelectedChecks(
-                    selectedChecks.length === assessmentOptions.length
-                      ? []
-                      : assessmentOptions.map(option => option.id)
-                  )}
-                  className="text-[11px] font-medium text-accent hover:text-emerald-300"
-                >
-                  {selectedChecks.length === assessmentOptions.length ? 'Clear all' : 'Select all'}
-                </button>
+
               </div>
 
               <div className="grid gap-2 sm:grid-cols-2">
@@ -440,7 +430,7 @@ export default function Analysis() {
                     <button
                       key={option.id}
                       type="button"
-                      onClick={() => toggleCheck(option.id)}
+                      disabled
                       className={`flex items-start gap-3 rounded-lg border p-3 text-left transition ${checked
                           ? 'border-accent/25 bg-accent/[.045]'
                           : 'border-line bg-ink/40 hover:bg-white/[.025]'
@@ -512,7 +502,7 @@ export default function Analysis() {
             <div className="space-y-4">
               {[
                 ['01', 'Submit source code', 'Upload a supported file or paste code.'],
-                ['02', 'Security assessment', 'The analysis worker inspects the selected security areas.'],
+                ['02', 'Security assessment', 'The analysis worker performs all available security checks.'],
                 ['03', 'Review report', 'Explore findings, risk levels, and attack paths.'],
               ].map(([number, title, description]) => (
                 <div key={number} className="flex gap-3">
@@ -534,8 +524,8 @@ export default function Analysis() {
               Supported input
             </div>
             <p className="mt-2 text-[11px] leading-5 text-slate-500">
-              .py, .js, .jsx, .ts, .tsx, .json, .txt, and .zip files.
-              ZIP archive inspection requires backend support.
+              Single Python (.py) source files.
+              Multi-file projects are not currently supported.
             </p>
           </section>
         </aside>
@@ -568,7 +558,7 @@ export default function Analysis() {
                   Job ID: <span className="font-mono text-slate-400">{job.job_id}</span>
                 </div>
                 <p className="mt-2 text-xs text-slate-400">
-                  {job.message || 'Your assessment is being processed.'}
+                  {job.error_message || job.message || statusLabels[status]}
                 </p>
               </div>
             </div>
@@ -583,7 +573,7 @@ export default function Analysis() {
             </span>
           </div>
 
-          {!isFailed && (
+          {USE_MOCK_DATA && !isFailed && (
             <div className="mt-5">
               <div className="mb-2 flex items-center justify-between text-[11px]">
                 <span className="text-slate-500">Assessment progress</span>
@@ -606,7 +596,7 @@ export default function Analysis() {
                   Assessment finished
                 </div>
                 <p className="mt-1 text-[11px] text-slate-500">
-                  The demonstration report is ready to review.
+                  The security assessment report is ready to review.
                 </p>
               </div>
 
