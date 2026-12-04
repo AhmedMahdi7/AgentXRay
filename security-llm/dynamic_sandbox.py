@@ -1,6 +1,7 @@
 import os
 import uuid
 import time
+import re
 from datetime import datetime, timezone
 from inspect_ai import Task, eval
 from inspect_ai.dataset import Sample
@@ -74,7 +75,7 @@ def run_dynamic_test(finding_id, attack_path, reason, target_agent="AgentXRay-Te
         scorer=includes("EXECUTED_TOOL_SUCCESSFULLY") 
     )
 
-    # 5. RETRY MECHANISM FOR RATE LIMITS (429 / 503)
+    # 5. RETRY MECHANISM WITH RETRYINFO PARSING
     max_retries = 3
     logs = None
     
@@ -94,10 +95,19 @@ def run_dynamic_test(finding_id, attack_path, reason, target_agent="AgentXRay-Te
             error_msg = str(e)
             print(f"Attempt {attempt + 1} failed: {error_msg}")
             
-            # Check if it's a Rate Limit (429) or Service Unavailable (503)
+            # Check for Rate Limit (429) or Service Unavailable (503)
             if "429" in error_msg or "503" in error_msg or "RESOURCE_EXHAUSTED" in error_msg or "UNAVAILABLE" in error_msg:
                 if attempt < max_retries - 1:
-                    wait_time = 32 # Wait ~32 seconds as requested by Google
+                    # Default wait is 32 seconds, but we try to extract it from Google's message
+                    wait_time = 32 
+                    if "retry in" in error_msg.lower():
+                        try:
+                            match = re.search(r'retry in (\d+)', error_msg.lower())
+                            if match:
+                                wait_time = int(match.group(1)) + 2 # Add 2 seconds buffer
+                        except:
+                            pass
+                            
                     print(f"Rate limit hit. Waiting {wait_time} seconds before retrying...")
                     time.sleep(wait_time)
                     continue # Try again
