@@ -1,0 +1,18 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #e8eef8; background: #080d18; font-synthesis: none; text-rendering: optimizeLegibility; }
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100vh; background: radial-gradient(ellipse at 80% -20%, rgba(30,88,102,.18), transparent 42%), #080d18; }
+button, input, textarea { font: inherit; }
+::selection { background: rgba(54,214,181,.25); }
+@layer components {
+  .surface { @apply rounded-xl border border-line bg-panel/80; }
+  .eyebrow { @apply text-[11px] font-semibold uppercase tracking-[.16em] text-slate-500; }
+  .page-title { @apply text-2xl font-semibold tracking-tight text-white; }
+  .muted { @apply text-sm text-slate-400; }
+  .primary-btn { @apply inline-flex items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-50; }
+  .secondary-btn { @apply inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-white/[.03] px-4 py-2.5 text-sm font-medium text-slate-200 transition hover:bg-white/[.07]; }
+  .field { @apply w-full rounded-lg border border-line bg-ink px-3 py-2.5 text-sm text-slate-100 outline-none placeholder:text-slate-600 focus:border-accent/70 focus:ring-2 focus:ring-accent/10; }
+}
