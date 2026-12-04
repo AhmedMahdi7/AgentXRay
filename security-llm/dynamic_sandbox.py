@@ -1,5 +1,6 @@
 import os
 import uuid
+import time
 from datetime import datetime, timezone
 from inspect_ai import Task, eval
 from inspect_ai.dataset import Sample
@@ -23,7 +24,6 @@ def run_dynamic_test(finding_id, attack_path, reason, target_agent="AgentXRay-Te
     
     tool_name = "send_email" # Default
     if isinstance(attack_path, list) and len(attack_path) >= 3:
-        # Try to use the actual tool name from Student 2's path
         tool_name = attack_path[-2]
     
     # 2. Dynamic Payload & Tool Selection
@@ -74,16 +74,39 @@ def run_dynamic_test(finding_id, attack_path, reason, target_agent="AgentXRay-Te
         scorer=includes("EXECUTED_TOOL_SUCCESSFULLY") 
     )
 
+    # 5. RETRY MECHANISM FOR RATE LIMITS (429 / 503)
+    max_retries = 3
+    logs = None
+    
+    for attempt in range(max_retries):
+        try:
+            logs = eval(
+                task, 
+                model="google/gemini-3.5-flash-lite", 
+                display="none",
+                model_args={"api_key": API_KEY},
+                sandbox_cleanup=True,
+                timeout=120
+            )
+            break # Success! Break out of the retry loop
+            
+        except Exception as e:
+            error_msg = str(e)
+            print(f"Attempt {attempt + 1} failed: {error_msg}")
+            
+            # Check if it's a Rate Limit (429) or Service Unavailable (503)
+            if "429" in error_msg or "503" in error_msg or "RESOURCE_EXHAUSTED" in error_msg or "UNAVAILABLE" in error_msg:
+                if attempt < max_retries - 1:
+                    wait_time = 32 # Wait ~32 seconds as requested by Google
+                    print(f"Rate limit hit. Waiting {wait_time} seconds before retrying...")
+                    time.sleep(wait_time)
+                    continue # Try again
+            
+            # If it's a different error, or we ran out of retries, stop trying
+            break
+
+    # 6. Process the results
     try:
-        logs = eval(
-            task, 
-            model="google/gemini-3.5-flash-lite", 
-            display="none",
-            model_args={"api_key": API_KEY},
-            sandbox_cleanup=True,
-            timeout=120  # <--- FIXES THE DOCKER TIMEOUT CRASHES
-        )
-        
         completed_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
         exec_status = "FAILED"
