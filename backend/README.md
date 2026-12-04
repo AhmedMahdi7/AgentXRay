@@ -698,3 +698,30 @@ Run from the backend directory:
 - Full end-to-end system integration remains pending.
 - Findings represent detected security conditions,
   not necessarily confirmed vulnerabilities.
+## Real Security LLM Integration
+
+The backend integrates the Security LLM component through
+security_llm_integration.py and FullAssessmentAdapter.
+
+### Verified Results
+
+- Gemini API connection successful.
+- Real Security Engine finding processed successfully.
+- Dynamic validation completed.
+- Enriched report stored in PostgreSQL test database.
+- Report and findings APIs returned HTTP 200.
+- AI explanation and dynamic validation data preserved.
+- All 99 backend tests passed.
+
+### Compatibility Fixes
+
+- Removed unsupported sandbox_env argument.
+- Pinned agent-client-protocol to version 0.12.1.
+
+### Current Limitations
+
+- Live integration verified using one finding.
+- Intermittent dynamic execution failures observed.
+- Docker isolation has not been verified.
+- Dynamic tests use simulated tools.
+- Full pipeline integration awaits the Static Analyzer.

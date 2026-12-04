@@ -73,8 +73,7 @@ def run_dynamic_test(finding_id, attack_path, reason, target_agent="AgentXRay-Te
             model="google/gemini-3.5-flash-lite", 
             display="none",
             model_args={"api_key": API_KEY},
-            sandbox_cleanup=True,
-            sandbox_env=[f"GOOGLE_API_KEY={API_KEY}"] # Fixes Docker API key issue
+            sandbox_cleanup=True,    
         )
         
         completed_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
