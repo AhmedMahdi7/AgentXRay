@@ -1,0 +1,8 @@
+import { Bell, ChevronDown, Search } from 'lucide-react'
+import { Outlet, useLocation } from 'react-router-dom'
+import Sidebar from './Sidebar.jsx'
+const titles = { '/': 'Dashboard', '/analysis': 'New Analysis', '/results': 'Security Findings', '/attack-paths': 'Attack Path Analysis' }
+export default function AppLayout() {
+  const location = useLocation()
+  return <div className="min-h-screen"><Sidebar/><div className="lg:pl-64"><header className="sticky top-0 z-10 flex h-[70px] items-center justify-between border-b border-line bg-[#080d18]/85 px-5 backdrop-blur-xl md:px-8"><div><div className="text-sm font-semibold text-slate-200">{titles[location.pathname] || 'AgentXRay'}</div><div className="mt-0.5 text-[11px] text-slate-500">AI Agent Security Assessment</div></div><div className="flex items-center gap-3"><button className="hidden rounded-lg border border-line bg-white/[.025] p-2 text-slate-400 sm:block"><Search size={16}/></button><button className="relative rounded-lg border border-line bg-white/[.025] p-2 text-slate-400"><Bell size={16}/><span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-orange-400"/></button><div className="ml-1 flex items-center gap-2 border-l border-line pl-3"><div className="grid h-8 w-8 place-items-center rounded-full bg-slate-700 text-xs font-bold text-white">AX</div><div className="hidden text-xs sm:block"><div className="font-medium text-slate-200">Analyst</div><div className="text-slate-500">Security Team</div></div><ChevronDown size={14} className="hidden text-slate-500 sm:block"/></div></div></header><main className="mx-auto max-w-[1500px] p-5 md:p-8"><Outlet/></main></div></div>
+}
