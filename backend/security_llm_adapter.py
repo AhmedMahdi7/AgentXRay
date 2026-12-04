@@ -1,4 +1,3 @@
-
 from copy import deepcopy
 from typing import Callable
 
@@ -64,6 +63,10 @@ class FullAssessmentAdapter:
 
         ReportSchema.model_validate(report)
 
+        completed_count = 0
+        failed_count = 0
+        inconclusive_count = 0
+
         for finding in report["findings"]:
 
             result = self.run_full_assessment(
@@ -87,10 +90,13 @@ class FullAssessmentAdapter:
             )
 
             if dynamic_validation.execution.status == "FAILED":
-                raise ValueError("Dynamic validation failed")
+                failed_count += 1
 
-            if dynamic_validation.attack.outcome == "INCONCLUSIVE":
-                raise ValueError("Dynamic validation inconclusive")
+            elif dynamic_validation.attack.outcome == "INCONCLUSIVE":
+                inconclusive_count += 1
+
+            else:
+                completed_count += 1
 
             finding["ai_explanation"] = explanation.model_dump(
                 mode="json"
@@ -99,6 +105,20 @@ class FullAssessmentAdapter:
             finding["dynamic_validation"] = (
                 dynamic_validation.model_dump(mode="json")
             )
+
+        if failed_count > 0 or inconclusive_count > 0:
+            assessment_status = "PARTIAL"
+            report["analysis_complete"] = False
+        else:
+            assessment_status = "COMPLETED"
+
+        report["dynamic_assessment_summary"] = {
+            "status": assessment_status,
+            "total_findings": len(report["findings"]),
+            "completed": completed_count,
+            "failed": failed_count,
+            "inconclusive": inconclusive_count
+        }
 
         return ReportSchema.model_validate(
             report

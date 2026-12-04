@@ -1,4 +1,3 @@
-
 import json
 from copy import deepcopy
 from pathlib import Path
@@ -80,6 +79,18 @@ def test_full_assessment_success(
         engine_report["findings"]
     )
 
+    assert result["dynamic_assessment_summary"] == {
+        "status": "COMPLETED",
+        "total_findings": len(engine_report["findings"]),
+        "completed": len(engine_report["findings"]),
+        "failed": 0,
+        "inconclusive": 0
+    }
+
+    assert result["analysis_complete"] == (
+        engine_report["analysis_complete"]
+    )
+
 
 def test_original_report_unchanged(
     engine_report, assessment_result
@@ -127,14 +138,28 @@ def test_failed_dynamic_execution(
     dynamic["execution"]["status"] = "FAILED"
     dynamic["attack"]["outcome"] = "INCONCLUSIVE"
 
-    adapter = FullAssessmentAdapter(
-        Mock(return_value=assessment_result)
-    )
+    assessment = Mock(return_value=assessment_result)
+    adapter = FullAssessmentAdapter(assessment)
 
-    with pytest.raises(
-        ValueError, match="Dynamic validation failed"
-    ):
-        adapter(engine_report)
+    result = adapter(engine_report)
+
+    count = len(engine_report["findings"])
+
+    assert result["findings_count"] == count
+    assert result["analysis_complete"] is False
+
+    assert result["dynamic_assessment_summary"] == {
+        "status": "PARTIAL",
+        "total_findings": count,
+        "completed": 0,
+        "failed": count,
+        "inconclusive": 0
+    }
+
+    for finding in result["findings"]:
+        assert finding["dynamic_validation"] == dynamic
+
+    assert assessment.call_count == count
 
 
 def test_inconclusive_dynamic_validation(
@@ -148,10 +173,88 @@ def test_inconclusive_dynamic_validation(
         Mock(return_value=assessment_result)
     )
 
-    with pytest.raises(
-        ValueError, match="Dynamic validation inconclusive"
-    ):
-        adapter(engine_report)
+    result = adapter(engine_report)
+
+    count = len(engine_report["findings"])
+
+    assert result["analysis_complete"] is False
+
+    assert result["dynamic_assessment_summary"] == {
+        "status": "PARTIAL",
+        "total_findings": count,
+        "completed": 0,
+        "failed": 0,
+        "inconclusive": count
+    }
+
+    for finding in result["findings"]:
+        assert finding["dynamic_validation"]["attack"][
+            "outcome"
+        ] == "INCONCLUSIVE"
+
+
+def test_mixed_dynamic_results(
+    engine_report, assessment_result
+):
+    failed_result = deepcopy(assessment_result)
+
+    failed_result["dynamic_validation"]["execution"][
+        "status"
+    ] = "FAILED"
+
+    failed_result["dynamic_validation"]["attack"][
+        "outcome"
+    ] = "INCONCLUSIVE"
+
+    inconclusive_result = deepcopy(assessment_result)
+
+    inconclusive_result["dynamic_validation"]["attack"][
+        "outcome"
+    ] = "INCONCLUSIVE"
+
+    count = len(engine_report["findings"])
+
+    assert count >= 3
+
+    assessment = Mock(
+        side_effect=[
+            failed_result,
+            inconclusive_result
+        ] + [
+            assessment_result
+            for _ in range(count - 2)
+        ]
+    )
+
+    adapter = FullAssessmentAdapter(assessment)
+
+    result = adapter(engine_report)
+
+    assert result["findings_count"] == count
+    assert len(result["findings"]) == count
+    assert result["analysis_complete"] is False
+
+    assert result["dynamic_assessment_summary"] == {
+        "status": "PARTIAL",
+        "total_findings": count,
+        "completed": count - 2,
+        "failed": 1,
+        "inconclusive": 1
+    }
+
+    assert result["findings"][0]["dynamic_validation"][
+        "execution"
+    ]["status"] == "FAILED"
+
+    assert result["findings"][1]["dynamic_validation"][
+        "attack"
+    ]["outcome"] == "INCONCLUSIVE"
+
+    assert result["findings"][2]["dynamic_validation"][
+        "execution"
+    ]["status"] == "COMPLETED"
+
+    assert assessment.call_count == count
 
 
 def test_empty_findings(
@@ -166,5 +269,13 @@ def test_empty_findings(
     result = adapter(engine_report)
 
     assert result["findings"] == []
-    assessment.assert_not_called()
- 
+
+    assert result["dynamic_assessment_summary"] == {
+        "status": "COMPLETED",
+        "total_findings": 0,
+        "completed": 0,
+        "failed": 0,
+        "inconclusive": 0
+    }
+
+    assessment.assert_not_called() 

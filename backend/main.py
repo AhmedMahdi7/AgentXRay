@@ -147,11 +147,15 @@ def get_findings(report_id: int, db: Session = Depends(get_db)):
 
 
 def get_pipeline() -> AnalysisPipeline:
-    raise HTTPException(
-        status_code=503,
-        detail="Analysis pipeline is not configured yet"
-    )
+    from pipeline_factory import create_analysis_pipeline
 
+    try:
+        return create_analysis_pipeline()
+    except Exception:
+        raise HTTPException(
+            status_code=503,
+            detail="Analysis pipeline initialization failed"
+        )
 
 @router.post("/analyze", status_code=201)
 def analyze(

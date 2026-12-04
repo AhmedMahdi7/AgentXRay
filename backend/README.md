@@ -725,3 +725,44 @@ security_llm_integration.py and FullAssessmentAdapter.
 - Docker isolation has not been verified.
 - Dynamic tests use simulated tools.
 - Full pipeline integration awaits the Static Analyzer.
+
+## Full Backend Integration
+
+The backend now integrates the actual project components:
+
+- Static Analyzer
+- Security Engine
+- Security LLM and Dynamic Validation
+- PostgreSQL storage
+- FastAPI endpoints and background analysis jobs
+
+### Verification Results
+
+- Automated backend tests: 100 passed.
+- Analysis job submission: HTTP 202.
+- Analysis job status: COMPLETED.
+- Report retrieval: HTTP 200.
+- Findings retrieval: HTTP 200.
+- Total findings persisted: 12.
+- Completed dynamic assessments: 7.
+- Failed dynamic assessments: 5.
+- Dynamic assessment status: PARTIAL.
+
+### Failure Handling
+
+Valid failed or inconclusive dynamic assessments are preserved
+without discarding the entire security report.
+
+Malformed assessment responses are rejected.
+
+The dynamic_assessment_summary field describes the overall
+dynamic assessment status and result counts.
+
+### Known Limitations
+
+- Intermittent Security LLM assessment failures remain unresolved.
+- Docker isolation has not been verified.
+- Dynamic tests use simulated tools.
+- The source-code API currently supports single-file Python analysis.
+- A completed analysis job does not imply that all dynamic tests succeeded.
+

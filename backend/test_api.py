@@ -7,6 +7,16 @@ from sqlalchemy.orm import sessionmaker
 
 from database import Base, get_test_engine
 from main import create_app, get_db, get_session_factory
+@pytest.fixture(autouse=True)
+def isolate_real_pipeline(monkeypatch):
+
+    def unavailable_pipeline():
+        raise RuntimeError("Pipeline disabled during API tests")
+
+    monkeypatch.setattr(
+        "pipeline_factory.create_analysis_pipeline",
+        unavailable_pipeline
+    )
 
 
 @pytest.fixture
@@ -168,7 +178,7 @@ def test_analyze_not_configured(client):
 
     assert response.status_code == 503
     assert response.json()["detail"] == (
-        "Analysis pipeline is not configured yet"
+        "Analysis pipeline initialization failed"
     )
 
 def test_analyze_pipeline_failure(client):
@@ -440,7 +450,7 @@ def test_background_analysis_not_configured(client):
 
     assert response.status_code == 503
     assert response.json()["detail"] == (
-        "Analysis pipeline is not configured yet"
+        "Analysis pipeline initialization failed"
     )
 
 
