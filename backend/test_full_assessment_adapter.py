@@ -278,4 +278,44 @@ def test_empty_findings(
         "inconclusive": 0
     }
 
-    assessment.assert_not_called() 
+    assessment.assert_not_called()
+
+def test_preserve_original_analysis(assessment_result):
+    from pipeline import AnalysisPipeline
+    from security_engine_adapter import SecurityEngineAdapter
+
+    sample_path = (
+        Path(__file__).resolve().parent.parent
+        / "security-engine"
+        / "security_engine"
+        / "examples"
+        / "sample_all_relationship_types(1.2.0).json"
+    )
+
+    analysis_data = json.loads(
+        sample_path.read_text(encoding="utf-8")
+    )
+
+    engine = SecurityEngineAdapter()
+
+    original = engine(analysis_data)["original_analysis"]
+
+    assessment = Mock(return_value=assessment_result)
+
+    pipeline = AnalysisPipeline(
+        analyzer=lambda source_code: analysis_data,
+        security_engine=engine,
+        security_llm=FullAssessmentAdapter(assessment)
+    )
+
+    report = pipeline.run("What-if integration test")
+    result = report.model_dump(mode="json")
+
+    assert "original_analysis" in result
+    assert result["original_analysis"] == original
+    assert report.findings_count == 12
+    assert assessment.call_count == 12
+
+    assert result["dynamic_assessment_summary"][
+        "status"
+    ] == "COMPLETED"

@@ -44,6 +44,11 @@ def run_security_engine_detailed(
 
     # Step 1: Build the security graph
     graph = build_security_graph(analysis)
+    return run_security_graph_detailed(graph)
+
+
+def run_security_graph_detailed(graph) -> SecurityAnalysisResult:
+    """Run security rules against an existing security graph."""
 
     # Step 2: Define detailed security rules
     rules = {

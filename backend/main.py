@@ -105,7 +105,121 @@ def get_report(report_id: int, db: Session = Depends(get_db)):
             detail="Report not found"
         )
 
-    return report.raw_report
+    return {
+        key: value
+        for key, value in report.raw_report.items()
+        if key != "original_analysis"
+    }
+
+
+@router.get("/reports/{report_id}/graph")
+def get_report_graph(report_id: int, db: Session = Depends(get_db)):
+    report = crud.get_report(db, report_id)
+
+    if report is None:
+        raise HTTPException(status_code=404, detail="Report not found")
+
+    analysis = report.raw_report.get("original_analysis")
+
+    if analysis is None:
+        raise HTTPException(
+            status_code=409,
+            detail="What-if requires a new analysis"
+        )
+
+    return {
+        "nodes": [
+            {
+                "id": node["id"],
+                "name": node["name"],
+                "type": node["type"]
+            }
+            for node in analysis["nodes"]
+        ],
+        "relationships": [
+            {
+                "source": edge["source"],
+                "target": edge["target"],
+                "type": edge.get("type")
+            }
+            for edge in analysis["relationships"]
+        ]
+    }
+
+
+@router.post("/reports/{report_id}/what-if")
+def simulate_what_if(
+    report_id: int,
+    data: dict,
+    request: Request,
+    db: Session = Depends(get_db)
+):
+    from what_if_service import run_what_if, WhatIfChange
+    from pydantic import ValidationError
+
+    report = crud.get_report(db, report_id)
+
+    if report is None:
+        raise HTTPException(status_code=404, detail="Report not found")
+
+    analysis = report.raw_report.get("original_analysis")
+
+    if analysis is None:
+        raise HTTPException(
+            status_code=409,
+            detail="What-if requires a new analysis"
+        )
+
+    allowed_fields = {
+        "change_id",
+        "description",
+        "removed_nodes",
+        "removed_relationships"
+    }
+
+    if set(data) - allowed_fields:
+        raise HTTPException(
+            status_code=422,
+            detail="Unsupported What-if fields"
+        )
+
+    try:
+        change = WhatIfChange.model_validate(data)
+    except ValidationError:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid What-if change"
+        )
+
+    change_count = (
+        len(change.removed_nodes)
+        + len(change.removed_relationships)
+    )
+
+    if not 1 <= change_count <= 20:
+        raise HTTPException(
+            status_code=422,
+            detail="Provide between 1 and 20 changes"
+        )
+
+    limiter = request.app.state.analysis_limiter
+
+    if not limiter.acquire():
+        raise HTTPException(
+            status_code=503,
+            detail="Analysis capacity reached. Try again later.",
+            headers={"Retry-After": "5"}
+        )
+
+    try:
+        return run_what_if(analysis, change)
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid graph or What-if change"
+        )
+    finally:
+        limiter.release()
 
 
 @router.get("/reports/{report_id}/findings")

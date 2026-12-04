@@ -45,6 +45,12 @@ export const apiService = {
 
   getFindings: (reportId) =>
     api.get(`/reports/${encodeURIComponent(reportId)}/findings`),
+
+  getReportGraph: (reportId) =>
+    api.get(`/reports/${encodeURIComponent(reportId)}/graph`),
+
+  simulateWhatIf: (reportId, change) =>
+    api.post(`/reports/${encodeURIComponent(reportId)}/what-if`, change),
 }
 
 export default api
