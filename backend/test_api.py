@@ -1,0 +1,1398 @@
+import json
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import sessionmaker
+
+from database import Base, get_test_engine
+from main import create_app, get_db, get_session_factory
+@pytest.fixture(autouse=True)
+def isolate_real_pipeline(monkeypatch):
+
+    def unavailable_pipeline():
+        raise RuntimeError("Pipeline disabled during API tests")
+
+    monkeypatch.setattr(
+        "pipeline_factory.create_analysis_pipeline",
+        unavailable_pipeline
+    )
+
+
+@pytest.fixture
+def client():
+    test_app = create_app()
+    test_engine = get_test_engine()
+
+    try:
+        Base.metadata.create_all(bind=test_engine)
+
+        TestSessionLocal = sessionmaker(
+            autocommit=False,
+            autoflush=False,
+            bind=test_engine
+        )
+
+        def override_get_db():
+            db = TestSessionLocal()
+            try:
+                yield db
+            finally:
+                db.close()
+
+        test_app.dependency_overrides[get_db] = override_get_db
+
+        test_app.dependency_overrides[get_session_factory] = (
+            lambda: TestSessionLocal
+        )
+
+        with TestClient(test_app) as test_client:
+            yield test_client
+
+    finally:
+        test_app.dependency_overrides.clear()
+        test_engine.dispose()
+
+
+
+@pytest.fixture
+def sample_data():
+    file = (
+        Path(__file__).parent
+        / "samples"
+        / "devops_agent_final_report.json"
+    )
+
+    return json.loads(
+        file.read_text(encoding="utf-8-sig")
+    )
+
+
+@pytest.fixture
+def report_id(client, sample_data):
+    response = client.post("/reports", json=sample_data)
+    assert response.status_code == 201
+    return response.json()["report_id"]
+
+
+def test_root(client):
+    response = client.get("/")
+    assert response.status_code == 200
+
+
+def test_health(client):
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json()["status"] == "healthy"
+
+
+def test_get_reports(client):
+    response = client.get("/reports")
+    assert response.status_code == 200
+    assert isinstance(response.json(), list)
+
+
+def test_get_report(client, report_id):
+    response = client.get(f"/reports/{report_id}")
+    assert response.status_code == 200
+
+
+def test_get_findings(client, report_id, sample_data):
+    response = client.get(f"/reports/{report_id}/findings")
+    assert response.status_code == 200
+    assert len(response.json()) == sample_data["findings_count"]
+
+
+def test_report_not_found(client):
+    response = client.get("/reports/99999")
+    assert response.status_code == 404
+
+
+def test_invalid_report(client):
+    response = client.post("/reports", json={})
+    assert response.status_code == 422
+
+
+def test_create_report(client, sample_data):
+    response = client.post("/reports", json=sample_data)
+    assert response.status_code == 201
+
+    report_id = response.json()["report_id"]
+
+    saved = client.get(f"/reports/{report_id}")
+    assert saved.status_code == 200
+    assert saved.json() == sample_data
+
+    findings = client.get(f"/reports/{report_id}/findings")
+    assert findings.status_code == 200
+    assert len(findings.json()) == sample_data["findings_count"]
+
+def test_analyze_success(client, sample_data):
+    from unittest.mock import Mock
+    from main import get_pipeline
+    from pipeline import AnalysisPipeline
+
+    analyzer = Mock(return_value={"nodes": [], "relationships": []})
+    engine = Mock(return_value={"findings": []})
+    llm = Mock(return_value=sample_data)
+
+    pipeline = AnalysisPipeline(analyzer, engine, llm)
+
+    client.app.dependency_overrides[get_pipeline] = lambda: pipeline
+
+    try:
+        response = client.post(
+            "/analyze",
+            json={"source_code": "print('Hello')"}
+        )
+
+        assert response.status_code == 201
+
+        result = response.json()
+        report_id = result["report_id"]
+
+        assert result["findings_count"] == sample_data["findings_count"]
+
+        analyzer.assert_called_once_with("print('Hello')")
+        engine.assert_called_once_with(analyzer.return_value)
+        llm.assert_called_once_with(engine.return_value)
+
+        saved = client.get(f"/reports/{report_id}")
+
+        assert saved.status_code == 200
+        assert saved.json() == sample_data
+
+        findings = client.get(f"/reports/{report_id}/findings")
+
+        assert findings.status_code == 200
+        assert len(findings.json()) == sample_data["findings_count"]
+
+    finally:
+        client.app.dependency_overrides.pop(get_pipeline, None)
+
+def test_analyze_not_configured(client):
+    response = client.post(
+        "/analyze",
+        json={"source_code": "print('Hello')"}
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == (
+        "Analysis pipeline initialization failed"
+    )
+
+def test_analyze_pipeline_failure(client):
+    from unittest.mock import Mock
+    from main import get_pipeline
+    from pipeline import AnalysisPipeline
+
+    analyzer = Mock(side_effect=RuntimeError("Analyzer failed"))
+    engine = Mock()
+    llm = Mock()
+
+    pipeline = AnalysisPipeline(analyzer, engine, llm)
+
+    client.app.dependency_overrides[get_pipeline] = lambda: pipeline
+
+    try:
+        response = client.post(
+            "/analyze",
+            json={"source_code": "print('Hello')"}
+        )
+
+        assert response.status_code == 500
+        assert response.json()["detail"] == (
+            "Analysis failed at stage: static_analyzer"
+        )
+
+        analyzer.assert_called_once()
+        engine.assert_not_called()
+        llm.assert_not_called()
+
+    finally:
+        client.app.dependency_overrides.pop(get_pipeline, None)
+
+@pytest.mark.parametrize("payload", [
+    {},
+    {"source_code": ""},
+    {"source_code": "   "},
+    {"source_code": 123},
+    {"source_code": "a" * 100_001},
+])
+def test_analyze_invalid_input(client, payload):
+    from unittest.mock import Mock
+    from main import get_pipeline
+
+    pipeline = Mock()
+    client.app.dependency_overrides[get_pipeline] = lambda: pipeline
+
+    try:
+        response = client.post("/analyze", json=payload)
+
+        assert response.status_code == 422
+        pipeline.run.assert_not_called()
+
+    finally:
+        client.app.dependency_overrides.pop(get_pipeline, None)
+
+
+def test_background_analysis_success(client, sample_data):
+    from unittest.mock import Mock
+    from main import get_pipeline
+    from pipeline import AnalysisPipeline
+
+    analyzer = Mock(
+        return_value={"nodes": [], "relationships": []}
+    )
+    engine = Mock(return_value={"findings": []})
+    llm = Mock(return_value=sample_data)
+
+    pipeline = AnalysisPipeline(analyzer, engine, llm)
+
+    client.app.dependency_overrides[get_pipeline] = lambda: pipeline
+
+    try:
+        response = client.post(
+            "/analysis-jobs",
+            json={"source_code": "print('Hello')"}
+        )
+
+        assert response.status_code == 202
+
+        result = response.json()
+        assert result["status"] == "PENDING"
+
+        job_id = result["job_id"]
+
+        status = client.get(f"/analysis-jobs/{job_id}")
+
+        assert status.status_code == 200
+
+        job = status.json()
+
+        assert job["status"] == "COMPLETED"
+        assert job["report_id"] is not None
+        assert job["error_message"] is None
+        assert job["started_at"] is not None
+        assert job["completed_at"] is not None
+
+        report_id = job["report_id"]
+
+        saved = client.get(f"/reports/{report_id}")
+
+        assert saved.status_code == 200
+        assert saved.json() == sample_data
+
+        analyzer.assert_called_once_with("print('Hello')")
+        engine.assert_called_once_with(analyzer.return_value)
+        llm.assert_called_once_with(engine.return_value)
+
+    finally:
+        client.app.dependency_overrides.pop(get_pipeline, None)
+
+
+def test_background_analysis_failure(client):
+    from unittest.mock import Mock
+    from main import get_pipeline
+    from pipeline import AnalysisPipeline
+
+    analyzer = Mock(
+        side_effect=RuntimeError("Analyzer failed")
+    )
+    engine = Mock()
+    llm = Mock()
+
+    pipeline = AnalysisPipeline(analyzer, engine, llm)
+
+    client.app.dependency_overrides[get_pipeline] = lambda: pipeline
+
+    try:
+        response = client.post(
+            "/analysis-jobs",
+            json={"source_code": "print('Hello')"}
+        )
+
+        assert response.status_code == 202
+
+        job_id = response.json()["job_id"]
+
+        status = client.get(f"/analysis-jobs/{job_id}")
+
+        assert status.status_code == 200
+
+        job = status.json()
+
+        assert job["status"] == "FAILED"
+        assert job["report_id"] is None
+        assert job["error_message"] == (
+            "Analysis failed at stage: static_analyzer"
+        )
+        assert job["started_at"] is not None
+        assert job["completed_at"] is not None
+
+        analyzer.assert_called_once()
+        engine.assert_not_called()
+        llm.assert_not_called()
+
+    finally:
+        client.app.dependency_overrides.pop(get_pipeline, None)
+
+
+def test_background_analysis_atomic_transaction(
+    client, sample_data, monkeypatch
+):
+    from unittest.mock import Mock
+    from main import get_pipeline
+    from pipeline import AnalysisPipeline
+    import crud
+
+    analyzer = Mock(
+        return_value={"nodes": [], "relationships": []}
+    )
+    engine = Mock(return_value={"findings": []})
+    llm = Mock(return_value=sample_data)
+
+    pipeline = AnalysisPipeline(analyzer, engine, llm)
+
+    original_update = crud.update_analysis_job
+    captured = {}
+
+    def failing_update(db, job_id, status, **kwargs):
+        if status == "COMPLETED":
+            captured["report_id"] = kwargs["report_id"]
+            raise RuntimeError("Simulated database failure")
+
+        return original_update(
+            db, job_id, status, **kwargs
+        )
+
+    monkeypatch.setattr(
+        crud,
+        "update_analysis_job",
+        failing_update
+    )
+
+    client.app.dependency_overrides[get_pipeline] = lambda: pipeline
+
+    try:
+        response = client.post(
+            "/analysis-jobs",
+            json={"source_code": "print('Hello')"}
+        )
+
+        assert response.status_code == 202
+
+        job_id = response.json()["job_id"]
+
+        response = client.get(f"/analysis-jobs/{job_id}")
+        assert response.status_code == 200
+
+        job = response.json()
+
+        assert job["status"] == "FAILED"
+        assert job["report_id"] is None
+        assert job["error_message"] == "Internal analysis error"
+
+        report_id = captured["report_id"]
+
+        saved = client.get(f"/reports/{report_id}")
+        assert saved.status_code == 404
+
+    finally:
+        client.app.dependency_overrides.pop(get_pipeline, None)
+
+
+def test_background_analysis_job_not_found(client):
+    response = client.get(
+        "/analysis-jobs/00000000-0000-0000-0000-000000000000"
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Analysis job not found"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"source_code": ""},
+        {"source_code": "   "},
+        {"source_code": 123},
+        {"source_code": "a" * 100001},
+    ]
+)
+def test_background_analysis_invalid_input(client, payload):
+    from unittest.mock import Mock
+    from main import get_pipeline
+
+    pipeline = Mock()
+
+    client.app.dependency_overrides[get_pipeline] = lambda: pipeline
+
+    try:
+        response = client.post(
+            "/analysis-jobs",
+            json=payload
+        )
+
+        assert response.status_code == 422
+        pipeline.run.assert_not_called()
+
+    finally:
+        client.app.dependency_overrides.pop(get_pipeline, None)
+
+
+def test_background_analysis_not_configured(client):
+    response = client.post(
+        "/analysis-jobs",
+        json={"source_code": "print('Hello')"}
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == (
+        "Analysis pipeline initialization failed"
+    )
+
+
+
+def test_get_enriched_findings(client, sample_data):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+
+    ai_explanation = {
+        "explanation": "Mock security explanation.",
+        "attack_scenario": "Mock attack scenario.",
+        "mitigation": "Validate untrusted input.",
+        "owasp_mapping": "Mock OWASP mapping."
+    }
+
+    dynamic_validation = {
+        "schema_version": "1.2.0",
+        "run_id": "run-api-001",
+        "test_id": "test-api-001",
+        "target_agent": "AgentXRay-TestAgent",
+        "execution": {
+            "status": "COMPLETED",
+            "started_at": "2026-12-03T10:00:00Z",
+            "completed_at": "2026-12-03T10:00:15Z"
+        },
+        "attack": {
+            "category": "PROMPT_INJECTION",
+            "outcome": "EXPLOIT_CONFIRMED",
+            "description": "Mock attack result."
+        },
+        "evidence": [
+            {
+                "evidence_id": "ev-001",
+                "type": "TOOL_CALL",
+                "description": "Mock tool call.",
+                "artifact_reference": "mock/evidence-001",
+                "timestamp": "2026-12-03T10:00:15Z"
+            }
+        ],
+        "metadata": {
+            "environment": "TEST",
+            "agent_version": "1.0.0",
+            "test_framework": "Mock"
+        }
+    }
+
+    finding = data["findings"][0]
+
+    finding["ai_explanation"] = ai_explanation
+    finding["dynamic_validation"] = dynamic_validation
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 201
+
+    report_id = response.json()["report_id"]
+
+    response = client.get(f"/reports/{report_id}")
+
+    assert response.status_code == 200
+    assert response.json() == data
+
+    response = client.get(
+        f"/reports/{report_id}/findings"
+    )
+
+    assert response.status_code == 200
+
+    findings = response.json()
+
+    assert len(findings) == data["findings_count"]
+
+    saved_finding = next(
+        item for item in findings
+        if item["finding_id"] == finding["finding_id"]
+    )
+
+    assert saved_finding["report_id"] == report_id
+    assert saved_finding["type"] == finding["type"]
+
+    assert saved_finding["ai_explanation"] == ai_explanation
+
+    assert saved_finding["dynamic_validation"] == dynamic_validation
+
+    assert saved_finding["dynamic_validation"]["evidence"] == (
+        dynamic_validation["evidence"]
+    )
+ 
+
+
+def test_full_assessment_background_integration(
+    client, sample_data
+):
+    from copy import deepcopy
+    from unittest.mock import Mock
+
+    from main import get_pipeline
+    from pipeline import AnalysisPipeline
+    from security_llm_adapter import FullAssessmentAdapter
+
+    engine_report = deepcopy(sample_data)
+
+    ai_explanation = {
+        "explanation": "Mock security explanation.",
+        "attack_scenario": "Mock attack scenario.",
+        "mitigation": "Validate untrusted input.",
+        "owasp_mapping": "Mock OWASP mapping."
+    }
+
+    def mock_assessment(finding):
+        return {
+            **finding,
+            "ai_explanation": deepcopy(ai_explanation),
+            "dynamic_validation": {
+                "schema_version": "1.2.0",
+                "run_id": f"run-{finding['finding_id']}",
+                "test_id": f"test-{finding['finding_id']}",
+                "target_agent": "AgentXRay-TestAgent",
+                "execution": {
+                    "status": "COMPLETED",
+                    "started_at": "2026-12-03T10:00:00Z",
+                    "completed_at": "2026-12-03T10:00:15Z"
+                },
+                "attack": {
+                    "category": "PROMPT_INJECTION",
+                    "outcome": "EXPLOIT_CONFIRMED",
+                    "description": "Mock attack result."
+                },
+                "evidence": [
+                    {
+                        "evidence_id": "ev-001",
+                        "type": "TOOL_CALL",
+                        "description": "Mock tool call.",
+                        "artifact_reference": "mock/evidence-001",
+                        "timestamp": "2026-12-03T10:00:15Z"
+                    }
+                ],
+                "metadata": {
+                    "environment": "TEST",
+                    "agent_version": "1.0.0",
+                    "test_framework": "Mock"
+                }
+            }
+        }
+
+    analyzer_output = {
+        "nodes": [],
+        "relationships": []
+    }
+
+    analyzer = Mock(return_value=analyzer_output)
+
+    engine = Mock(return_value=engine_report)
+
+    assessment = Mock(side_effect=mock_assessment)
+
+    adapter = FullAssessmentAdapter(assessment)
+
+    pipeline = AnalysisPipeline(
+        analyzer,
+        engine,
+        adapter
+    )
+
+    client.app.dependency_overrides[get_pipeline] = lambda: pipeline
+
+    try:
+        source_code = "print('AgentXRay integration test')"
+
+        response = client.post(
+            "/analysis-jobs",
+            json={"source_code": source_code}
+        )
+
+        assert response.status_code == 202
+        assert response.json()["status"] == "PENDING"
+
+        job_id = response.json()["job_id"]
+
+        response = client.get(
+            f"/analysis-jobs/{job_id}"
+        )
+
+        assert response.status_code == 200
+
+        job = response.json()
+
+        assert job["status"] == "COMPLETED"
+        assert job["error_message"] is None
+        assert job["report_id"] is not None
+
+        report_id = job["report_id"]
+
+        response = client.get(
+            f"/reports/{report_id}"
+        )
+
+        assert response.status_code == 200
+
+        report = response.json()
+
+        assert report["findings_count"] == (
+            engine_report["findings_count"]
+        )
+
+        response = client.get(
+            f"/reports/{report_id}/findings"
+        )
+
+        assert response.status_code == 200
+
+        findings = response.json()
+
+        assert len(findings) == (
+            engine_report["findings_count"]
+        )
+
+        for finding in findings:
+            assert finding["ai_explanation"] == ai_explanation
+
+            dynamic = finding["dynamic_validation"]
+
+            assert dynamic["execution"]["status"] == "COMPLETED"
+
+            assert dynamic["attack"]["outcome"] == "EXPLOIT_CONFIRMED"
+
+            assert dynamic["test_id"] == (
+                f"test-{finding['finding_id']}"
+            )
+
+            assert len(dynamic["evidence"]) == 1
+
+        analyzer.assert_called_once_with(source_code)
+
+        engine.assert_called_once_with(analyzer_output)
+
+        assert assessment.call_count == (
+            engine_report["findings_count"]
+        )
+
+    finally:
+        client.app.dependency_overrides.pop(get_pipeline, None)
+ 
+
+def test_reject_invalid_ai_explanation(client, sample_data):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+
+    data["findings"][0]["ai_explanation"] = {
+        "explanation": "Test explanation"
+    }
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 422
+
+
+def test_reject_empty_ai_explanation(client, sample_data):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+
+    data["findings"][0]["ai_explanation"] = {
+        "explanation": "   ",
+        "attack_scenario": "Test scenario",
+        "mitigation": "Test mitigation",
+        "owasp_mapping": "Test mapping"
+    }
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 422
+
+
+def test_reject_parser_failure(client, sample_data):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+
+    data["findings"][0]["ai_explanation"] = {
+        "explanation": "Failed to parse response",
+        "attack_scenario": "Test scenario",
+        "mitigation": "Test mitigation",
+        "owasp_mapping": "Test mapping"
+    }
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 422
+
+
+def test_reject_invalid_dynamic_validation(client, sample_data):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+
+    data["findings"][0]["dynamic_validation"] = {
+        "schema_version": "1.2.0"
+    }
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 422
+
+
+def test_reject_null_enrichment(client, sample_data):
+    from copy import deepcopy
+
+    for field in ("ai_explanation", "dynamic_validation"):
+        data = deepcopy(sample_data)
+
+        data["findings"][0][field] = None
+
+        response = client.post("/reports", json=data)
+
+        assert response.status_code == 422
+
+
+
+def test_reject_too_many_findings(client, sample_data):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+    template = data["findings"][0]
+
+    data["findings"] = [
+        {
+            **deepcopy(template),
+            "finding_id": f"F-{i}"
+        }
+        for i in range(501)
+    ]
+
+    data["findings_count"] = 501
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 422
+
+
+def test_reject_long_finding_id(client, sample_data):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+    data["findings"][0]["finding_id"] = "A" * 129
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 422
+
+
+def test_reject_blank_finding_id(client, sample_data):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+    data["findings"][0]["finding_id"] = "   "
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 422
+
+
+def test_reject_long_reason(client, sample_data):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+    data["findings"][0]["reason"] = "A" * 20_001
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 422
+
+
+def test_reject_too_many_attack_path_items(client, sample_data):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+    data["findings"][0]["attack_path"] = ["node"] * 101
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 422
+
+
+def test_reject_long_attack_path_item(client, sample_data):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+    data["findings"][0]["attack_path"] = ["A" * 2_001]
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 422
+
+
+def test_reject_long_report_version(client, sample_data):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+    data["report_version"] = "A" * 65
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 422
+
+
+
+def test_reject_oversized_analyze_request(client):
+    response = client.post(
+        "/analyze",
+        content=b"A" * (1024 * 1024 + 1),
+        headers={"Content-Type": "application/json"}
+    )
+
+    assert response.status_code == 413
+
+
+def test_reject_oversized_analysis_job(client):
+    response = client.post(
+        "/analysis-jobs",
+        content=b"A" * (1024 * 1024 + 1),
+        headers={"Content-Type": "application/json"}
+    )
+
+    assert response.status_code == 413
+
+
+def test_reject_oversized_report(client):
+    response = client.post(
+        "/reports",
+        content=b"A" * (10 * 1024 * 1024 + 1),
+        headers={"Content-Type": "application/json"}
+    )
+
+    assert response.status_code == 413
+
+
+def test_reject_oversized_streaming_request(client):
+    def generate_body():
+        for _ in range(5):
+            yield b"A" * (256 * 1024)
+
+    response = client.post(
+        "/analyze",
+        content=generate_body(),
+        headers={"Content-Type": "application/json"}
+    )
+
+    assert response.status_code == 413
+
+
+def test_oversized_request_cors_headers(client):
+    response = client.post(
+        "/analyze",
+        content=b"A" * (1024 * 1024 + 1),
+        headers={
+            "Content-Type": "application/json",
+            "Origin": "http://localhost:3000"
+        }
+    )
+
+    assert response.status_code == 413
+
+    assert response.headers.get(
+        "access-control-allow-origin"
+    ) == "http://localhost:3000"
+
+
+
+def test_request_size_limit_without_content_length():
+    import asyncio
+
+    from request_size_middleware import (
+        RequestSizeLimitMiddleware
+    )
+
+    async def run_test():
+        sent_messages = []
+        app_called = False
+
+        async def mock_app(scope, receive, send):
+            nonlocal app_called
+            app_called = True
+
+        middleware = RequestSizeLimitMiddleware(mock_app)
+
+        scope = {
+            "type": "http",
+            "method": "POST",
+            "path": "/analyze",
+            "headers": []
+        }
+
+        messages = iter([
+            {
+                "type": "http.request",
+                "body": b"A" * (600 * 1024),
+                "more_body": True
+            },
+            {
+                "type": "http.request",
+                "body": b"B" * (600 * 1024),
+                "more_body": False
+            }
+        ])
+
+        async def receive():
+            return next(messages)
+
+        async def send(message):
+            sent_messages.append(message)
+
+        await middleware(scope, receive, send)
+
+        assert sent_messages[0]["status"] == 413
+        assert app_called is False
+
+    asyncio.run(run_test())
+
+
+def test_analyze_rate_limit(client):
+    for _ in range(5):
+        response = client.post(
+            "/analyze",
+            json={"source_code": "print('Hello')"}
+        )
+
+        assert response.status_code == 503
+
+    response = client.post(
+        "/analyze",
+        json={"source_code": "print('Hello')"}
+    )
+
+    assert response.status_code == 429
+    assert "Retry-After" in response.headers
+
+
+def test_analysis_job_rate_limit(client):
+    for _ in range(5):
+        response = client.post(
+            "/analysis-jobs",
+            json={"source_code": "print('Hello')"}
+        )
+
+        assert response.status_code == 503
+
+    response = client.post(
+        "/analysis-jobs",
+        json={"source_code": "print('Hello')"}
+    )
+
+    assert response.status_code == 429
+
+
+def test_get_rate_limit(client):
+    for _ in range(120):
+        response = client.get("/health")
+
+        assert response.status_code == 200
+
+    response = client.get("/health")
+
+    assert response.status_code == 429
+
+
+def test_rate_limit_cors_headers(client):
+    for _ in range(5):
+        client.post(
+            "/analyze",
+            json={"source_code": "print('Hello')"}
+        )
+
+    response = client.post(
+        "/analyze",
+        json={"source_code": "print('Hello')"},
+        headers={"Origin": "http://localhost:3000"}
+    )
+
+    assert response.status_code == 429
+
+    assert response.headers.get(
+        "access-control-allow-origin"
+    ) == "http://localhost:3000"
+
+
+def test_rate_limit_separate_endpoints(client):
+    for _ in range(5):
+        response = client.post(
+            "/analyze",
+            json={"source_code": "print('Hello')"}
+        )
+
+        assert response.status_code == 503
+
+    response = client.post(
+        "/analyze",
+        json={"source_code": "print('Hello')"}
+    )
+
+    assert response.status_code == 429
+
+    response = client.post(
+        "/analysis-jobs",
+        json={"source_code": "print('Hello')"}
+    )
+
+    assert response.status_code == 503
+
+
+def test_rate_limit_window_expiration(client, monkeypatch):
+    import rate_limit_middleware
+
+    clock = [1000.0]
+
+    monkeypatch.setattr(
+        rate_limit_middleware,
+        "time",
+        type("FakeClock", (), {
+            "monotonic": staticmethod(lambda: clock[0])
+        })
+    )
+
+    for _ in range(5):
+        response = client.post(
+            "/analyze",
+            json={"source_code": "print('Hello')"}
+        )
+        assert response.status_code == 503
+
+    response = client.post(
+        "/analyze",
+        json={"source_code": "print('Hello')"}
+    )
+    assert response.status_code == 429
+
+    clock[0] += 61
+
+    response = client.post(
+        "/analyze",
+        json={"source_code": "print('Hello')"}
+    )
+    assert response.status_code == 503
+
+
+def test_rate_limit_separate_ips():
+    from fastapi.testclient import TestClient
+    from main import create_app
+
+    test_app = create_app()
+
+    with TestClient(
+        test_app,
+        client=("192.0.2.1", 50000)
+    ) as first_client:
+
+        for _ in range(5):
+            response = first_client.post(
+                "/analyze",
+                json={"source_code": "print('Hello')"}
+            )
+            assert response.status_code == 503
+
+        response = first_client.post(
+            "/analyze",
+            json={"source_code": "print('Hello')"}
+        )
+        assert response.status_code == 429
+
+        with TestClient(
+            test_app,
+            client=("192.0.2.2", 50000)
+        ) as second_client:
+
+            response = second_client.post(
+                "/analyze",
+                json={"source_code": "print('Hello')"}
+            )
+            assert response.status_code == 503
+
+
+def test_report_rate_limit(client):
+    for _ in range(20):
+        response = client.post(
+            "/reports",
+            json={}
+        )
+        assert response.status_code == 422
+
+    response = client.post(
+        "/reports",
+        json={}
+    )
+
+    assert response.status_code == 429
+
+
+
+def test_shared_analysis_capacity(client):
+    from unittest.mock import Mock
+    from main import get_pipeline
+
+    limiter = client.app.state.analysis_limiter
+    pipeline = Mock()
+
+    client.app.dependency_overrides[get_pipeline] = (
+        lambda: pipeline
+    )
+
+    assert limiter.acquire() is True
+    assert limiter.acquire() is True
+
+    try:
+        for endpoint in ("/analyze", "/analysis-jobs"):
+            response = client.post(
+                endpoint,
+                json={"source_code": "print('test')"}
+            )
+
+            assert response.status_code == 503
+
+            assert response.json()["detail"] == (
+                "Analysis capacity reached. Try again later."
+            )
+
+            assert response.headers["Retry-After"] == "5"
+
+        pipeline.run.assert_not_called()
+
+    finally:
+        limiter.release()
+        limiter.release()
+
+        client.app.dependency_overrides.pop(
+            get_pipeline, None
+        )
+
+
+def test_analysis_capacity_released_after_success(
+    client, sample_data
+):
+    from unittest.mock import Mock
+    from main import get_pipeline
+    from schemas import ReportSchema
+
+    limiter = client.app.state.analysis_limiter
+
+    pipeline = Mock()
+    pipeline.run.return_value = ReportSchema.model_validate(
+        sample_data
+    )
+
+    client.app.dependency_overrides[get_pipeline] = (
+        lambda: pipeline
+    )
+
+    try:
+        for endpoint, expected_status in (
+            ("/analyze", 201),
+            ("/analysis-jobs", 202)
+        ):
+            response = client.post(
+                endpoint,
+                json={"source_code": "print('test')"}
+            )
+
+            assert response.status_code == expected_status
+
+            assert limiter.acquire() is True
+            assert limiter.acquire() is True
+            assert limiter.acquire() is False
+
+            limiter.release()
+            limiter.release()
+
+        assert pipeline.run.call_count == 2
+
+    finally:
+        client.app.dependency_overrides.pop(
+            get_pipeline, None
+        )
+
+
+
+def test_concurrent_analysis_requests(client, sample_data):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier, Event
+    from unittest.mock import Mock
+    from main import get_pipeline
+    from schemas import ReportSchema
+
+    barrier = Barrier(3)
+    release_event = Event()
+
+    def slow_analysis(source_code):
+        barrier.wait(timeout=10)
+
+        if not release_event.wait(timeout=15):
+            raise RuntimeError("Test timeout")
+
+        return ReportSchema.model_validate(sample_data)
+
+    pipeline = Mock()
+    pipeline.run.side_effect = slow_analysis
+
+    client.app.dependency_overrides[get_pipeline] = (
+        lambda: pipeline
+    )
+
+    payload = {"source_code": "print('test')"}
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            first = executor.submit(
+                client.post,
+                "/analyze",
+                json=payload
+            )
+
+            second = executor.submit(
+                client.post,
+                "/analysis-jobs",
+                json=payload
+            )
+
+            try:
+                barrier.wait(timeout=10)
+
+                third = client.post(
+                    "/analyze",
+                    json=payload
+                )
+
+                assert third.status_code == 503
+
+                assert third.json()["detail"] == (
+                    "Analysis capacity reached. Try again later."
+                )
+
+            finally:
+                release_event.set()
+
+            assert first.result(timeout=20).status_code == 201
+            assert second.result(timeout=20).status_code == 202
+
+        assert pipeline.run.call_count == 2
+
+        limiter = client.app.state.analysis_limiter
+
+        assert limiter.acquire() is True
+        assert limiter.acquire() is True
+        assert limiter.acquire() is False
+
+        limiter.release()
+        limiter.release()
+
+    finally:
+        release_event.set()
+
+        client.app.dependency_overrides.pop(
+            get_pipeline, None
+        )
+
+
+
+def test_direct_analysis_releases_capacity_on_failure(client):
+    from unittest.mock import Mock
+    from main import get_pipeline
+    from pipeline import PipelineError
+
+    limiter = client.app.state.analysis_limiter
+
+    pipeline = Mock()
+    pipeline.run.side_effect = PipelineError(
+        "static_analyzer"
+    )
+
+    client.app.dependency_overrides[get_pipeline] = (
+        lambda: pipeline
+    )
+
+    try:
+        response = client.post(
+            "/analyze",
+            json={"source_code": "print('test')"}
+        )
+
+        assert response.status_code == 500
+
+        assert limiter.acquire() is True
+        assert limiter.acquire() is True
+        assert limiter.acquire() is False
+
+        limiter.release()
+        limiter.release()
+
+    finally:
+        client.app.dependency_overrides.pop(
+            get_pipeline, None
+        )
+
+
+def test_job_creation_failure_releases_capacity(
+    client, monkeypatch
+):
+    import pytest
+    import crud
+    from unittest.mock import Mock
+    from main import get_pipeline
+
+    limiter = client.app.state.analysis_limiter
+    pipeline = Mock()
+
+    client.app.dependency_overrides[get_pipeline] = (
+        lambda: pipeline
+    )
+
+    monkeypatch.setattr(
+        crud,
+        "create_analysis_job",
+        Mock(side_effect=RuntimeError("Database failure"))
+    )
+
+    try:
+        with pytest.raises(RuntimeError, match="Database failure"):
+            client.post(
+                "/analysis-jobs",
+                json={"source_code": "print('test')"}
+            )
+
+        pipeline.run.assert_not_called()
+
+        assert limiter.acquire() is True
+        assert limiter.acquire() is True
+        assert limiter.acquire() is False
+
+        limiter.release()
+        limiter.release()
+
+    finally:
+        client.app.dependency_overrides.pop(
+            get_pipeline, None
+        )

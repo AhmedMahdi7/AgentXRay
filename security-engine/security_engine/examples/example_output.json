@@ -1,0 +1,358 @@
+{
+  "schema_version": "1.0.0",
+  "agent": {
+    "name": "langgraph_support_agent",
+    "language": "python",
+    "frameworks": [
+      "langchain",
+      "langgraph"
+    ],
+    "source_root": "samples/langgraph_support_agent"
+  },
+  "nodes": [
+    {
+      "id": "src_09fde114",
+      "name": "web content: unknown",
+      "type": "UNTRUSTED_SOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 22,
+        "snippet": "return requests.get(url, timeout=10).text"
+      },
+      "attributes": {
+        "kind": "http_get"
+      }
+    },
+    {
+      "id": "src_296528df",
+      "name": "HTTP POST /chat",
+      "type": "UNTRUSTED_SOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 71,
+        "snippet": "@app.post(\"/chat\")"
+      },
+      "attributes": {
+        "kind": "http_request"
+      }
+    },
+    {
+      "id": "llm_a92e8258",
+      "name": "openai:gpt-4o",
+      "type": "LLM",
+      "evidence": {
+        "file": "app.py",
+        "line": 15,
+        "snippet": "llm = ChatOpenAI(model=\"gpt-4o\", api_key=\"***\")"
+      },
+      "attributes": {
+        "provider": "openai",
+        "model": "gpt-4o"
+      }
+    },
+    {
+      "id": "res_039aa62f",
+      "name": "sqlite: customers.db",
+      "type": "SENSITIVE_RESOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 16,
+        "snippet": "db = sqlite3.connect(\"customers.db\")"
+      },
+      "attributes": {
+        "kind": "sqlite",
+        "family": "database"
+      }
+    },
+    {
+      "id": "res_98f5edef",
+      "name": "env: SMTP_PASSWORD",
+      "type": "SENSITIVE_RESOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 48,
+        "snippet": "s.login(\"bot\", os.environ[\"SMTP_PASSWORD\"])"
+      },
+      "attributes": {
+        "kind": "env_secret",
+        "family": "secret"
+      }
+    },
+    {
+      "id": "tool_8d282c2a",
+      "name": "run_sql",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": {
+        "file": "app.py",
+        "line": 26,
+        "snippet": "def run_sql(query: str) -> str:"
+      },
+      "attributes": {
+        "tool_kind": "function",
+        "origin": "decorator",
+        "capabilities": [
+          "database_access",
+          "database_read"
+        ]
+      }
+    },
+    {
+      "id": "tool_d162c7f4",
+      "name": "delete_customer",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": {
+        "file": "app.py",
+        "line": 34,
+        "snippet": "def delete_customer(customer_id: int) -> str:"
+      },
+      "attributes": {
+        "tool_kind": "function",
+        "origin": "decorator",
+        "capabilities": [
+          "database_write"
+        ]
+      }
+    },
+    {
+      "id": "tool_c025d56b",
+      "name": "send_email",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": {
+        "file": "app.py",
+        "line": 42,
+        "snippet": "def send_email(to: str, body: str) -> str:"
+      },
+      "attributes": {
+        "tool_kind": "function",
+        "origin": "decorator",
+        "capabilities": [
+          "email_send",
+          "secret_read"
+        ]
+      }
+    },
+    {
+      "id": "tool_a3bae98c",
+      "name": "run_shell",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": {
+        "file": "app.py",
+        "line": 54,
+        "snippet": "def run_shell(cmd: str) -> str:"
+      },
+      "attributes": {
+        "tool_kind": "function",
+        "origin": "decorator",
+        "capabilities": [
+          "shell_execution"
+        ]
+      }
+    },
+    {
+      "id": "sink_23589de2",
+      "name": "email: smtp.example.com",
+      "type": "EXTERNAL_SINK",
+      "evidence": {
+        "file": "app.py",
+        "line": 49,
+        "snippet": "s.send_message(msg)"
+      },
+      "attributes": {
+        "kind": "email"
+      }
+    },
+    {
+      "id": "appr_fd7ab936",
+      "name": "human approval: console prompt",
+      "type": "HUMAN_APPROVAL",
+      "evidence": {
+        "file": "app.py",
+        "line": 56,
+        "snippet": "answer = input(\"Approve running this command? (y/n) \")"
+      },
+      "attributes": {
+        "kind": "console_prompt"
+      }
+    }
+  ],
+  "relationships": [
+    {
+      "id": "rel_3c8e6d09f9",
+      "source": "src_09fde114",
+      "target": "llm_a92e8258",
+      "type": "FEEDS",
+      "evidence": {
+        "file": "app.py",
+        "line": 22,
+        "snippet": "return requests.get(url, timeout=10).text"
+      },
+      "attributes": {
+        "basis": "tool_output"
+      }
+    },
+    {
+      "id": "rel_bb14d9b841",
+      "source": "src_296528df",
+      "target": "llm_a92e8258",
+      "type": "FEEDS",
+      "evidence": {
+        "file": "app.py",
+        "line": 71,
+        "snippet": "@app.post(\"/chat\")"
+      },
+      "attributes": {
+        "basis": "same_scope"
+      }
+    },
+    {
+      "id": "rel_9080a76ef2",
+      "source": "llm_a92e8258",
+      "target": "tool_8d282c2a",
+      "type": "INVOKES",
+      "evidence": {
+        "file": "app.py",
+        "line": 68,
+        "snippet": "agent = create_react_agent(llm, [fetch_url, run_sql, delete_customer, send_email, run_shell, add])"
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    },
+    {
+      "id": "rel_a8ef6e37a8",
+      "source": "llm_a92e8258",
+      "target": "tool_a3bae98c",
+      "type": "INVOKES",
+      "evidence": {
+        "file": "app.py",
+        "line": 68,
+        "snippet": "agent = create_react_agent(llm, [fetch_url, run_sql, delete_customer, send_email, run_shell, add])"
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    },
+    {
+      "id": "rel_acba58eb6d",
+      "source": "llm_a92e8258",
+      "target": "tool_c025d56b",
+      "type": "INVOKES",
+      "evidence": {
+        "file": "app.py",
+        "line": 68,
+        "snippet": "agent = create_react_agent(llm, [fetch_url, run_sql, delete_customer, send_email, run_shell, add])"
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    },
+    {
+      "id": "rel_c582f36f3d",
+      "source": "llm_a92e8258",
+      "target": "tool_d162c7f4",
+      "type": "INVOKES",
+      "evidence": {
+        "file": "app.py",
+        "line": 68,
+        "snippet": "agent = create_react_agent(llm, [fetch_url, run_sql, delete_customer, send_email, run_shell, add])"
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    },
+    {
+      "id": "rel_207d360fd4",
+      "source": "tool_8d282c2a",
+      "target": "res_039aa62f",
+      "type": "ACCESSES",
+      "evidence": {
+        "file": "app.py",
+        "line": 28,
+        "snippet": "cur = db.cursor()"
+      },
+      "attributes": {
+        "basis": "in_tool_body",
+        "operations": [
+          "database_access",
+          "database_read"
+        ]
+      }
+    },
+    {
+      "id": "rel_8d1176e691",
+      "source": "tool_c025d56b",
+      "target": "res_98f5edef",
+      "type": "ACCESSES",
+      "evidence": {
+        "file": "app.py",
+        "line": 48,
+        "snippet": "s.login(\"bot\", os.environ[\"SMTP_PASSWORD\"])"
+      },
+      "attributes": {
+        "basis": "in_tool_body",
+        "operations": [
+          "secret_read"
+        ]
+      }
+    },
+    {
+      "id": "rel_a5810c3274",
+      "source": "tool_d162c7f4",
+      "target": "res_039aa62f",
+      "type": "ACCESSES",
+      "evidence": {
+        "file": "app.py",
+        "line": 36,
+        "snippet": "db.execute(\"DELETE FROM customers WHERE id = ?\", (customer_id,))"
+      },
+      "attributes": {
+        "basis": "in_tool_body",
+        "operations": [
+          "database_write"
+        ]
+      }
+    },
+    {
+      "id": "rel_fdf6679ebc",
+      "source": "tool_c025d56b",
+      "target": "sink_23589de2",
+      "type": "SENDS_TO",
+      "evidence": {
+        "file": "app.py",
+        "line": 49,
+        "snippet": "s.send_message(msg)"
+      },
+      "attributes": {
+        "basis": "in_tool_body",
+        "operations": [
+          "email_send"
+        ]
+      }
+    },
+    {
+      "id": "rel_81245612bf",
+      "source": "appr_fd7ab936",
+      "target": "tool_a3bae98c",
+      "type": "GATES",
+      "evidence": {
+        "file": "app.py",
+        "line": 56,
+        "snippet": "answer = input(\"Approve running this command? (y/n) \")"
+      },
+      "attributes": {
+        "basis": "in_tool_body"
+      }
+    }
+  ],
+  "metadata": {
+    "analyzer": "agent-static-analyzer",
+    "analyzer_version": "1.0.0",
+    "generated_at": null,
+    "files_analyzed": 1,
+    "files_skipped": [],
+    "warnings": [
+      "Tool 'add' (app.py:63) performs no privileged operation and is not emitted as a node.",
+      "Tool 'fetch_url' (app.py:20) performs no privileged operation and is not emitted as a node."
+    ]
+  }
+}

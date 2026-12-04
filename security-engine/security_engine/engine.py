@@ -1,0 +1,113 @@
+"""
+Security Engine Orchestrator
+"""
+
+from security_engine.graph.graph_builder import build_security_graph
+from security_engine.risk.risk_context_builder import build_risk_context
+from security_engine.risk.risk_service import assess_risk
+from security_engine.risk.risk_engine import calculate_risk_score, calculate_severity
+
+from security_engine.models.models import (
+    AgentAnalysis,
+    Finding,
+    SecurityAnalysisResult,
+)
+
+from security_engine.rules.prompt_injection import (
+    analyze_prompt_injection,
+)
+
+from security_engine.rules.data_exfiltration import (
+    analyze_data_exfiltration,
+)
+
+from security_engine.rules.excessive_agency import (
+    analyze_excessive_agency,
+)
+
+from security_engine.rules.tool_misuse import (
+    analyze_tool_misuse,
+)
+
+from security_engine.rules.identity_privilege import (
+    analyze_identity_privilege_abuse,
+)
+
+
+def run_security_engine_detailed(
+    analysis: AgentAnalysis,
+) -> SecurityAnalysisResult:
+    """
+    Run all security rules and preserve their actual
+    findings and path-search completion statuses.
+    """
+
+    # Step 1: Build the security graph
+    graph = build_security_graph(analysis)
+
+    # Step 2: Define detailed security rules
+    rules = {
+        "PROMPT_INJECTION": analyze_prompt_injection,
+        "DATA_EXFILTRATION": analyze_data_exfiltration,
+        "EXCESSIVE_AGENCY": analyze_excessive_agency,
+        "TOOL_MISUSE": analyze_tool_misuse,
+        "IDENTITY_PRIVILEGE_ABUSE": analyze_identity_privilege_abuse,
+    }
+
+    rule_results = {}
+    all_findings = []
+
+    # Step 3: Execute all rules
+    for rule_name, analyzer in rules.items():
+
+        rule_result = analyzer(graph)
+
+        rule_results[rule_name] = rule_result
+
+        all_findings.extend(rule_result.findings)
+
+    # Step 4: Apply one centralized, per-Finding risk assessment.
+    # Detection rules remain responsible only for identifying conditions
+    # and preserving their individual attack paths.
+    for finding in all_findings:
+        risk_context = build_risk_context(graph, finding.attack_path)
+        risk_assessment = assess_risk(risk_context)
+        finding.risk_assessment = risk_assessment
+
+        if risk_assessment.status == "COMPLETE":
+            score = calculate_risk_score(
+                impact=risk_assessment.impact.score,
+                exploitability=risk_assessment.exploitability.score,
+                exposure=risk_assessment.exposure.score,
+            )
+            finding.risk_score = score
+            finding.severity = calculate_severity(score)
+        else:
+            # Missing or conflicting context must not be replaced by profiles.
+            finding.risk_score = None
+            finding.severity = None
+
+    # Step 5: Determine overall analysis completeness
+    analysis_complete = all(
+        result.complete
+        for result in rule_results.values()
+    )
+
+    # Step 6: Return detailed security assessment
+    return SecurityAnalysisResult(
+        findings=all_findings,
+        complete=analysis_complete,
+        rules=rule_results,
+    )
+
+
+def run_security_engine(
+    analysis: AgentAnalysis,
+) -> list[Finding]:
+    """
+    Backward-compatible interface returning findings only.
+    """
+
+    result = run_security_engine_detailed(analysis)
+
+    return result.findings

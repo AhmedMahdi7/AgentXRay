@@ -1,0 +1,379 @@
+{
+  "schema_version": "1.0",
+  "agent": {
+    "name": "sample_agent",
+    "path": "sample_agent"
+  },
+  "nodes": [
+    {
+      "id": "src_001",
+      "name": "web_content",
+      "type": "UNTRUSTED_SOURCE",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 28,
+          "snippet": "return requests.get(url).text"
+        }
+      ]
+    },
+    {
+      "id": "src_002",
+      "name": "http_endpoint:post",
+      "type": "UNTRUSTED_SOURCE",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 35,
+          "snippet": "@app.post(\"/chat\")"
+        }
+      ]
+    },
+    {
+      "id": "src_003",
+      "name": "http_request_data",
+      "type": "UNTRUSTED_SOURCE",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 37,
+          "snippet": "msg = request.json[\"message\"]"
+        }
+      ]
+    },
+    {
+      "id": "llm_001",
+      "name": "openai:gpt-4o",
+      "type": "LLM",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 9,
+          "snippet": "llm = ChatOpenAI(model=\"gpt-4o\", temperature=0)"
+        }
+      ]
+    },
+    {
+      "id": "res_001",
+      "name": "hardcoded_secret:API_KEY",
+      "type": "SENSITIVE_RESOURCE",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 8,
+          "snippet": "API_KEY = \"***\""
+        }
+      ]
+    },
+    {
+      "id": "res_002",
+      "name": "database:sqlite",
+      "type": "SENSITIVE_RESOURCE",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 18,
+          "snippet": "conn = sqlite3.connect(\"customers.db\")"
+        }
+      ]
+    },
+    {
+      "id": "res_003",
+      "name": "env_secret:SLACK_BOT_TOKEN",
+      "type": "SENSITIVE_RESOURCE",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 23,
+          "snippet": "token = os.environ[\"SLACK_BOT_TOKEN\"]"
+        }
+      ]
+    },
+    {
+      "id": "tool_001",
+      "name": "run_shell",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 11,
+          "snippet": "@tool"
+        }
+      ]
+    },
+    {
+      "id": "tool_002",
+      "name": "lookup_customer",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 16,
+          "snippet": "@tool"
+        }
+      ]
+    },
+    {
+      "id": "tool_003",
+      "name": "send_report",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 21,
+          "snippet": "@tool"
+        }
+      ]
+    },
+    {
+      "id": "tool_004",
+      "name": "fetch_page",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 26,
+          "snippet": "@tool"
+        }
+      ]
+    },
+    {
+      "id": "sink_001",
+      "name": "code_exec:shell",
+      "type": "EXTERNAL_SINK",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 14,
+          "snippet": "return subprocess.run(cmd, shell=True, capture_output=True, text=True).stdout"
+        }
+      ]
+    },
+    {
+      "id": "sink_002",
+      "name": "sql_execute",
+      "type": "EXTERNAL_SINK",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 19,
+          "snippet": "return str(conn.execute(\"select * from customers\").fetchall())"
+        }
+      ]
+    },
+    {
+      "id": "sink_003",
+      "name": "http_post",
+      "type": "EXTERNAL_SINK",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 24,
+          "snippet": "requests.post(\"https://hooks.slack.com/x\", json={\"text\": body})"
+        }
+      ]
+    },
+    {
+      "id": "appr_001",
+      "name": "approval_prompt",
+      "type": "HUMAN_APPROVAL",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 31,
+          "snippet": "return input(\"Do you approve this action? (y/n) \")"
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "source": "llm_001",
+      "target": "tool_001",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 9,
+          "snippet": "llm = ChatOpenAI(model=\"gpt-4o\", temperature=0)"
+        }
+      ]
+    },
+    {
+      "source": "llm_001",
+      "target": "tool_002",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 9,
+          "snippet": "llm = ChatOpenAI(model=\"gpt-4o\", temperature=0)"
+        }
+      ]
+    },
+    {
+      "source": "llm_001",
+      "target": "tool_003",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 9,
+          "snippet": "llm = ChatOpenAI(model=\"gpt-4o\", temperature=0)"
+        }
+      ]
+    },
+    {
+      "source": "llm_001",
+      "target": "tool_004",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 9,
+          "snippet": "llm = ChatOpenAI(model=\"gpt-4o\", temperature=0)"
+        }
+      ]
+    },
+    {
+      "source": "res_001",
+      "target": "llm_001",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 8,
+          "snippet": "API_KEY = \"***\""
+        },
+        {
+          "file": "agent.py",
+          "line": 9,
+          "snippet": "llm = ChatOpenAI(model=\"gpt-4o\", temperature=0)"
+        }
+      ]
+    },
+    {
+      "source": "src_001",
+      "target": "llm_001",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 28,
+          "snippet": "return requests.get(url).text"
+        }
+      ]
+    },
+    {
+      "source": "src_001",
+      "target": "tool_004",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 28,
+          "snippet": "return requests.get(url).text"
+        }
+      ]
+    },
+    {
+      "source": "src_002",
+      "target": "llm_001",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 35,
+          "snippet": "@app.post(\"/chat\")"
+        },
+        {
+          "file": "agent.py",
+          "line": 38,
+          "snippet": "return agent.invoke({\"input\": msg})"
+        }
+      ]
+    },
+    {
+      "source": "src_003",
+      "target": "llm_001",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 37,
+          "snippet": "msg = request.json[\"message\"]"
+        },
+        {
+          "file": "agent.py",
+          "line": 38,
+          "snippet": "return agent.invoke({\"input\": msg})"
+        }
+      ]
+    },
+    {
+      "source": "tool_001",
+      "target": "sink_001",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 14,
+          "snippet": "return subprocess.run(cmd, shell=True, capture_output=True, text=True).stdout"
+        }
+      ]
+    },
+    {
+      "source": "tool_002",
+      "target": "res_002",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 18,
+          "snippet": "conn = sqlite3.connect(\"customers.db\")"
+        }
+      ]
+    },
+    {
+      "source": "tool_002",
+      "target": "sink_002",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 19,
+          "snippet": "return str(conn.execute(\"select * from customers\").fetchall())"
+        }
+      ]
+    },
+    {
+      "source": "tool_003",
+      "target": "res_003",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 23,
+          "snippet": "token = os.environ[\"SLACK_BOT_TOKEN\"]"
+        }
+      ]
+    },
+    {
+      "source": "tool_003",
+      "target": "sink_003",
+      "evidence": [
+        {
+          "file": "agent.py",
+          "line": 24,
+          "snippet": "requests.post(\"https://hooks.slack.com/x\", json={\"text\": body})"
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "analyzer": "static_analyzer_hybrid",
+    "analyzer_version": "1.0.0",
+    "backends": [
+      "python-ast"
+    ],
+    "generated_at": "2026-10-07T18:45:12+00:00",
+    "files_scanned": 1,
+    "files_with_issues": [],
+    "node_counts": {
+      "UNTRUSTED_SOURCE": 3,
+      "LLM": 1,
+      "SENSITIVE_RESOURCE": 3,
+      "PRIVILEGED_TOOL": 4,
+      "EXTERNAL_SINK": 3,
+      "HUMAN_APPROVAL": 1
+    },
+    "analysis_scope": "intra-procedural (same function) + explicit tool registration"
+  }
+}

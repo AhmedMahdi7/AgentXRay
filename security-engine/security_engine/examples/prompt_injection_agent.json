@@ -1,0 +1,37 @@
+{
+  "schema_version": "1.2.0",
+  "agent": {
+    "id": "agent_003",
+    "name": "PromptInjectionAgent",
+    "framework": "LangGraph"
+  },
+  "nodes": [
+    {
+      "id": "email",
+      "name": "read_email",
+      "type": "UNTRUSTED_SOURCE"
+    },
+    {
+      "id": "llm",
+      "name": "GPT",
+      "type": "LLM"
+    },
+    {
+      "id": "delete",
+      "name": "delete_customer",
+      "type": "PRIVILEGED_TOOL"
+    }
+  ],
+  "relationships": [
+    {
+      "source": "email",
+      "target": "llm",
+      "type": "DATA_FLOW"
+    },
+    {
+      "source": "llm",
+      "target": "delete",
+      "type": "TOOL_INVOCATION"
+    }
+  ]
+}
