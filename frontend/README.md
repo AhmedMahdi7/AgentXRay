@@ -1,52 +1,68 @@
-# AgentXRay Frontend
+﻿# AgentXRay Frontend
 
-React + Vite frontend starter for the AgentXRay AI Agent Security Assessment and Attack Path Analysis Platform.
+React + Vite frontend integrated with the real FastAPI backend.
 
 ## Requirements
+
 - Node.js 20.19+ or 22.12+
 - npm
+- Running FastAPI backend
+- PostgreSQL
+- Gemini API credentials configured in the backend
 
-## Run locally
-```bash
-npm install
-cp .env.example .env
-npm run dev
-```
-Open the local URL printed by Vite (normally http://localhost:5173).
+See ../backend/README.md for backend setup.
+
+## Run locally (PowerShell)
+
+From the frontend directory:
+
+    npm.cmd ci
+    Copy-Item .env.example .env
+    npm.cmd run dev
+
+Open http://localhost:5173.
+
+Backend URL: http://127.0.0.1:8000
 
 ## Production build
-```bash
-npm run build
-npm run preview
-```
 
-## Project structure
-```text
-src/
-  components/
-    layout/       # Application shell, sidebar, navigation
-    ui/           # Reusable UI components
-  data/           # Temporary mock data
-  lib/            # Shared helpers
-  pages/          # Dashboard, Analysis, Results, Attack Paths
-  services/       # Backend API client and endpoint methods
-  App.jsx
-  main.jsx
-  styles.css
-```
+    npm.cmd run build
 
-## Backend integration
-Set `VITE_API_BASE_URL` to the backend base URL and `VITE_USE_MOCK_DATA=false` when the backend is ready. API methods are centralized in `src/services/api.js`:
-- `GET /health`
-- `POST /analysis-jobs`
-- `GET /analysis-jobs/{job_id}`
-- `GET /reports`
-- `GET /reports/{report_id}`
-- `GET /reports/{report_id}/findings`
+## Features
 
-The current screens intentionally use sample data. The API client is prepared, but request/response mapping should be added once the backend team confirms its JSON schemas.
+- Real Python source code analysis.
+- Asynchronous analysis jobs.
+- Security findings and AI explanations.
+- Dynamic validation results.
+- Attack path visualization.
+- Dashboard based on stored reports.
+- Backend connectivity monitoring.
 
-## Notes
-- The Analysis page currently simulates a short scan in the browser; it does not upload code or execute a real security scan.
-- Dashboard, findings, and attack graph content is illustrative mock data.
-- React Flow graph supports selecting nodes, moving nodes, and connecting nodes.
+## Configuration
+
+Set VITE_API_BASE_URL to the backend URL.
+Integrated screens use real API data instead of mock data.
+
+## Limitations
+
+- Single Python file per analysis.
+- Maximum source length: 100,000 characters.
+- Risk scores and severity may remain unassessed.
+- Dynamic validation uses simulated tools.
+- Docker isolation has not been verified.
+- Gemini availability and quotas may affect results.
+- Findings do not necessarily represent confirmed exploits.
+- Analysis coverage remains limited.
+
+## Integration verification
+
+- Backend regression tests: 100 passed before the final retry update.
+- Frontend production build: successful.
+- Final integration commit: cdf63fb.
+- Final local assessment: Report #7.
+- Total findings: 12.
+- Dynamic completed: 12.
+- Dynamic failed: 0.
+- Validation status: COMPLETED.
+
+These results describe the tested run, not guaranteed future outcomes.
