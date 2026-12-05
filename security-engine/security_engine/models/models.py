@@ -1,3 +1,4 @@
+
 from enum import Enum
 from pydantic import BaseModel, Field
 from typing import Any, Literal
@@ -43,6 +44,7 @@ class AgentAnalysis(BaseModel):
     nodes: list[Node] = Field(default_factory=list)
     relationships: list[Relationship] = Field(default_factory=list)
 
+
 class RiskFactorAssessment(BaseModel):
     score: int | None = Field(default=None, ge=1, le=5)
     level: str | None = None
@@ -59,6 +61,7 @@ class RiskAssessment(BaseModel):
 
     missing_factors: list[str] = Field(default_factory=list)
 
+
 EvidenceProvenance = Literal[
     "GRAPH_EVIDENCE",
     "CONFIG_FILE",
@@ -68,13 +71,33 @@ EvidenceProvenance = Literal[
 ]
 
 
-class AssessmentContextValue(BaseModel):
-    value: Any = None
-    status: Literal["CONFIRMED", "INFERRED", "UNKNOWN"] = "UNKNOWN"
-    # Provenance describes the origin of the assessed value, not merely
-    # the format or presence of its supporting evidence records.
+class AssessmentContextConflict(BaseModel):
+    source: Literal["GRAPH", "EXTERNAL"]
+    value: Any
+    status: Literal["CONFIRMED", "INFERRED", "REPORTED"]
     provenance: EvidenceProvenance | None = None
     evidence: list[dict] = Field(default_factory=list)
+
+
+class AssessmentContextValue(BaseModel):
+    value: Any = None
+
+    status: Literal[
+        "CONFIRMED",
+        "INFERRED",
+        "REPORTED",
+        "UNKNOWN",
+    ] = "UNKNOWN"
+
+    # Provenance describes the origin of the assessed value,
+    # not merely the format or presence of its supporting evidence.
+    provenance: EvidenceProvenance | None = None
+
+    evidence: list[dict] = Field(default_factory=list)
+
+    conflicts: list[AssessmentContextConflict] = Field(
+        default_factory=list
+    )
 
 
 class ImpactContext(BaseModel):
@@ -142,6 +165,7 @@ class RiskAssessmentInput(BaseModel):
     )
     exposure: ExposureContext = Field(default_factory=ExposureContext)
 
+
 class Finding(BaseModel):
     finding_id: str
     type: str
@@ -151,11 +175,13 @@ class Finding(BaseModel):
     reason: str
     risk_assessment: RiskAssessment | None = None
 
+
 class CorrelatedAttackPath(BaseModel):
     correlation_id: str
     attack_path: list[str]
     finding_ids: list[str]
     finding_types: list[str]
+
 
 class WhatIfChange(BaseModel):
     change_id: str
@@ -166,14 +192,27 @@ class WhatIfChange(BaseModel):
     removed_relationships: list[Relationship] = Field(default_factory=list)
     updated_nodes: list[Node] = Field(default_factory=list)
 
+
 class RuleAnalysisResult(BaseModel):
     rule_name: str
     findings: list[Finding] = Field(default_factory=list)
+
     # `complete` is retained for backward compatibility and means that
     # the rule's analysis execution completed without search truncation.
     complete: bool
-    applicability: Literal["SUPPORTED", "NOT_SUPPORTED", "NOT_APPLICABLE"] = "SUPPORTED"
-    execution_status: Literal["COMPLETED", "INCOMPLETE", "NOT_RUN"] = "COMPLETED"
+
+    applicability: Literal[
+        "SUPPORTED",
+        "NOT_SUPPORTED",
+        "NOT_APPLICABLE",
+    ] = "SUPPORTED"
+
+    execution_status: Literal[
+        "COMPLETED",
+        "INCOMPLETE",
+        "NOT_RUN",
+    ] = "COMPLETED"
+
     reason: str | None = None
 
 
@@ -181,6 +220,7 @@ class SecurityAnalysisResult(BaseModel):
     findings: list[Finding] = Field(default_factory=list)
     complete: bool
     rules: dict[str, RuleAnalysisResult] = Field(default_factory=dict)
+
     # Detection coverage requires an external, documented benchmark corpus;
     # graph-search completion alone cannot establish coverage.
     coverage_status: Literal["NOT_MEASURED"] = "NOT_MEASURED"

@@ -217,12 +217,18 @@ def assess_exposure(context: ExposureContext) -> RiskFactorAssessment:
         value = factor.value
 
         # Preserve supplied evidence for traceability, including inferred data.
-        evidence.extend(factor.evidence)
+        valid_evidence = [
+            item
+            for item in factor.evidence
+            if isinstance(item, dict) and item
+        ]
+
+        evidence.extend(valid_evidence)
 
         if (
-             status != "CONFIRMED"
-             or value is None
-            or not factor.evidence
+           status != "CONFIRMED"
+            or value is None
+            or not valid_evidence
         ):
             missing.append(factor_name)
             details.append(f"{factor_name}: {status}")
