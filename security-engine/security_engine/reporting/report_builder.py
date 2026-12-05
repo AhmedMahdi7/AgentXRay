@@ -213,6 +213,11 @@ def build_security_report(
             "reason": finding.reason,
             "attack_path": list(finding.attack_path),
             "risk_assessment_status": risk_status,
+            "risk_assessment": (
+                finding.risk_assessment.model_dump(mode="json")
+                if finding.risk_assessment is not None
+                else None
+            ),
             "evidence_mapping": evidence_mapping,
             "evidence_inventory": evidence_inventory,
             "mitre_mapping": mitre_mapping,

@@ -1,4 +1,3 @@
-
 import pytest
 from pydantic import ValidationError
 
@@ -36,6 +35,21 @@ def sample_validation():
             "agent_version": "1.0.0",
             "test_framework": "Mock"
         }
+    }
+
+
+@pytest.fixture
+def simulation_metadata():
+    return {
+        "simulation_mode": (
+            "SYNTHETIC_TEST_AGENT_AND_MOCK_TOOLS"
+        ),
+        "simulation_disclaimer": (
+            "Dynamic validation executes against a synthetic "
+            "test agent and simulated container-bound tools, "
+            "not the original target agent."
+        ),
+        "docker_network_isolation": "isolated_none"
     }
 
 
@@ -87,4 +101,89 @@ def test_failed_execution(sample_validation):
     assert result.execution.status == "FAILED"
     assert result.attack.outcome == "INCONCLUSIVE"
     assert result.evidence == []
- 
+
+
+# New simulation metadata regression tests
+
+
+def test_simulation_metadata_preserved(
+    sample_validation,
+    simulation_metadata
+):
+    sample_validation["metadata"].update(simulation_metadata)
+    sample_validation["metadata"]["test_framework"] = (
+        "Inspect AI (Docker)"
+    )
+
+    result = DynamicValidationSchema.model_validate(
+        sample_validation
+    )
+
+    assert result.model_dump(mode="json") == sample_validation
+
+
+def test_legacy_metadata_unchanged(sample_validation):
+    result = DynamicValidationSchema.model_validate(
+        sample_validation
+    )
+
+    metadata = result.model_dump(mode="json")["metadata"]
+
+    assert metadata == sample_validation["metadata"]
+    assert "simulation_mode" not in metadata
+    assert "simulation_disclaimer" not in metadata
+    assert "docker_network_isolation" not in metadata
+
+
+def test_unknown_metadata_field_rejected(sample_validation):
+    sample_validation["metadata"]["unexpected_field"] = True
+
+    with pytest.raises(ValidationError):
+        DynamicValidationSchema.model_validate(sample_validation)
+
+
+def test_invalid_simulation_metadata_type(sample_validation):
+    sample_validation["metadata"]["simulation_mode"] = 123
+
+    with pytest.raises(ValidationError):
+        DynamicValidationSchema.model_validate(sample_validation)
+
+
+def test_explicit_null_metadata_preserved(sample_validation):
+    sample_validation["metadata"]["docker_network_isolation"] = None
+
+    result = DynamicValidationSchema.model_validate(
+        sample_validation
+    )
+
+    assert result.model_dump(mode="json") == sample_validation
+
+
+def test_skipped_simulation_without_network_metadata(
+    sample_validation,
+    simulation_metadata
+):
+    sample_validation["execution"]["status"] = "SKIPPED"
+
+    sample_validation["attack"]["category"] = (
+        "T-04_UNRESOLVED_TARGET_TOOL"
+    )
+
+    sample_validation["attack"]["outcome"] = "NOT_APPLICABLE"
+    sample_validation["attack"]["description"] = (
+        "Target tool could not be resolved."
+    )
+
+    sample_validation["evidence"] = []
+    sample_validation["metadata"].update(simulation_metadata)
+
+    del sample_validation["metadata"]["docker_network_isolation"]
+
+    result = DynamicValidationSchema.model_validate(
+        sample_validation
+    )
+
+    assert result.execution.status == "SKIPPED"
+    assert result.attack.outcome == "NOT_APPLICABLE"
+    assert result.evidence == []
+    assert result.model_dump(mode="json") == sample_validation

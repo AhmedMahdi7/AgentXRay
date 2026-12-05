@@ -1,4 +1,6 @@
 from pathlib import Path
+
+import pytest
 from sqlalchemy.orm import sessionmaker
 
 from database import Base, get_test_engine
@@ -38,13 +40,23 @@ def test_storage():
 
             assert saved_report is not None
             assert len(findings) == data.findings_count
-            assert saved_report.raw_report == data.model_dump(mode="json")
+            assert saved_report.raw_report == data.model_dump(
+                mode="json"
+            )
 
     finally:
-        test_engine.dispose() 
+        test_engine.dispose()
 
 
-def test_enriched_report_storage():
+@pytest.mark.parametrize(
+    "validation_case",
+    [
+        "legacy",
+        "synthetic_completed",
+        "synthetic_skipped"
+    ]
+)
+def test_enriched_report_storage(validation_case):
     test_engine = get_test_engine()
 
     try:
@@ -104,10 +116,63 @@ def test_enriched_report_storage():
             }
         }
 
+        if validation_case != "legacy":
+            dynamic_validation["target_agent"] = (
+                "AgentXRay-SyntheticTestAgent"
+            )
+
+            dynamic_validation["metadata"].update({
+                "test_framework": "Inspect AI (Docker)",
+                "simulation_mode": (
+                    "SYNTHETIC_TEST_AGENT_AND_MOCK_TOOLS"
+                ),
+                "simulation_disclaimer": (
+                    "Dynamic validation executes against "
+                    "a synthetic test agent and simulated "
+                    "container-bound tools, not the "
+                    "original target agent."
+                )
+            })
+
+        if validation_case == "synthetic_completed":
+            dynamic_validation["metadata"][
+                "docker_network_isolation"
+            ] = "isolated_none"
+
+            dynamic_validation["evidence"][0]["type"] = (
+                "TOOL_EXECUTION"
+            )
+
+            dynamic_validation["evidence"][0]["description"] = (
+                "Mock successful simulated tool execution."
+            )
+
+        elif validation_case == "synthetic_skipped":
+            dynamic_validation["execution"]["status"] = (
+                "SKIPPED"
+            )
+
+            dynamic_validation["attack"] = {
+                "category": "T-04_UNRESOLVED_TARGET_TOOL",
+                "outcome": "NOT_APPLICABLE",
+                "description": (
+                    "Target tool could not be resolved."
+                )
+            }
+
+            dynamic_validation["evidence"] = []
+
         assert len(data["findings"]) > 0
 
-        data["findings"][0]["ai_explanation"] = ai_explanation
-        data["findings"][0]["dynamic_validation"] = dynamic_validation
+        original_finding = data["findings"][0].copy()
+
+        data["findings"][0]["ai_explanation"] = (
+            ai_explanation
+        )
+
+        data["findings"][0]["dynamic_validation"] = (
+            dynamic_validation
+        )
 
         validated_report = ReportSchema.model_validate(data)
 
@@ -121,21 +186,57 @@ def test_enriched_report_storage():
 
             assert saved_report is not None
 
-            assert len(findings) == validated_report.findings_count
+            assert len(findings) == (
+                validated_report.findings_count
+            )
 
             assert saved_report.raw_report == (
                 validated_report.model_dump(mode="json")
             )
 
-            saved_finding = saved_report.raw_report["findings"][0]
-
-            assert saved_finding["ai_explanation"] == ai_explanation
-
-            assert saved_finding["dynamic_validation"] == dynamic_validation
-
-            assert saved_finding["dynamic_validation"]["evidence"] == (
-                dynamic_validation["evidence"]
+            saved_finding = (
+                saved_report.raw_report["findings"][0]
             )
+
+            assert saved_finding["ai_explanation"] == (
+                ai_explanation
+            )
+
+            assert saved_finding["dynamic_validation"] == (
+                dynamic_validation
+            )
+
+            assert saved_finding[
+                "dynamic_validation"
+            ]["evidence"] == dynamic_validation["evidence"]
+
+            assert saved_finding[
+                "dynamic_validation"
+            ]["metadata"] == dynamic_validation["metadata"]
+
+            # Preserve original security-engine findings.
+            for field, value in original_finding.items():
+                if field not in (
+                    "ai_explanation",
+                    "dynamic_validation"
+                ):
+                    assert saved_finding[field] == value
+
+            if validation_case == "legacy":
+                metadata = saved_finding[
+                    "dynamic_validation"
+                ]["metadata"]
+
+                assert "simulation_mode" not in metadata
+                assert "simulation_disclaimer" not in metadata
+                assert "docker_network_isolation" not in metadata
+
+            elif validation_case == "synthetic_skipped":
+                metadata = saved_finding[
+                    "dynamic_validation"
+                ]["metadata"]
+
+                assert "docker_network_isolation" not in metadata
 
     finally:
         test_engine.dispose()

@@ -84,7 +84,8 @@ def test_full_assessment_success(
         "total_findings": len(engine_report["findings"]),
         "completed": len(engine_report["findings"]),
         "failed": 0,
-        "inconclusive": 0
+        "inconclusive": 0,
+        "skipped": 0
     }
 
     assert result["analysis_complete"] == (
@@ -153,7 +154,8 @@ def test_failed_dynamic_execution(
         "total_findings": count,
         "completed": 0,
         "failed": count,
-        "inconclusive": 0
+        "inconclusive": 0,
+        "skipped": 0
     }
 
     for finding in result["findings"]:
@@ -184,7 +186,8 @@ def test_inconclusive_dynamic_validation(
         "total_findings": count,
         "completed": 0,
         "failed": 0,
-        "inconclusive": count
+        "inconclusive": count,
+        "skipped": 0
     }
 
     for finding in result["findings"]:
@@ -239,7 +242,8 @@ def test_mixed_dynamic_results(
         "total_findings": count,
         "completed": count - 2,
         "failed": 1,
-        "inconclusive": 1
+        "inconclusive": 1,
+        "skipped": 0
     }
 
     assert result["findings"][0]["dynamic_validation"][
@@ -275,7 +279,8 @@ def test_empty_findings(
         "total_findings": 0,
         "completed": 0,
         "failed": 0,
-        "inconclusive": 0
+        "inconclusive": 0,
+        "skipped": 0
     }
 
     assessment.assert_not_called()
@@ -319,3 +324,138 @@ def test_preserve_original_analysis(assessment_result):
     assert result["dynamic_assessment_summary"][
         "status"
     ] == "COMPLETED"
+
+
+def test_all_dynamic_tests_skipped(
+    engine_report, assessment_result
+):
+    original = deepcopy(engine_report)
+
+    dynamic = assessment_result["dynamic_validation"]
+    dynamic["execution"]["status"] = "SKIPPED"
+    dynamic["attack"]["outcome"] = "NOT_APPLICABLE"
+
+    adapter = FullAssessmentAdapter(
+        Mock(return_value=assessment_result)
+    )
+
+    result = adapter(engine_report)
+    count = len(engine_report["findings"])
+
+    assert result["dynamic_assessment_summary"] == {
+        "status": "NOT_APPLICABLE",
+        "total_findings": count,
+        "completed": 0,
+        "failed": 0,
+        "inconclusive": 0,
+        "skipped": count
+    }
+
+    assert result["analysis_complete"] == original["analysis_complete"]
+    assert engine_report == original
+
+    for before, after in zip(
+        original["findings"], result["findings"]
+    ):
+        assert after["dynamic_validation"]["execution"]["status"] == "SKIPPED"
+        assert after["dynamic_validation"]["attack"]["outcome"] == "NOT_APPLICABLE"
+
+        for key, value in before.items():
+            if key not in ("ai_explanation", "dynamic_validation"):
+                assert after[key] == value
+
+
+def test_completed_and_skipped_results(
+    engine_report, assessment_result
+):
+    skipped_result = deepcopy(assessment_result)
+
+    skipped_result["dynamic_validation"]["execution"]["status"] = "SKIPPED"
+    skipped_result["dynamic_validation"]["attack"]["outcome"] = "NOT_APPLICABLE"
+
+    count = len(engine_report["findings"])
+    assert count >= 2
+
+    adapter = FullAssessmentAdapter(
+        Mock(side_effect=[skipped_result] + [
+            assessment_result for _ in range(count - 1)
+        ])
+    )
+
+    result = adapter(engine_report)
+
+    assert result["dynamic_assessment_summary"] == {
+        "status": "COMPLETED",
+        "total_findings": count,
+        "completed": count - 1,
+        "failed": 0,
+        "inconclusive": 0,
+        "skipped": 1
+    }
+
+    assert result["analysis_complete"] == engine_report["analysis_complete"]
+
+
+def test_failed_and_skipped_results(
+    engine_report, assessment_result
+):
+    skipped_result = deepcopy(assessment_result)
+    failed_result = deepcopy(assessment_result)
+
+    skipped_result["dynamic_validation"]["execution"]["status"] = "SKIPPED"
+    skipped_result["dynamic_validation"]["attack"]["outcome"] = "NOT_APPLICABLE"
+
+    failed_result["dynamic_validation"]["execution"]["status"] = "FAILED"
+    failed_result["dynamic_validation"]["attack"]["outcome"] = "INCONCLUSIVE"
+
+    count = len(engine_report["findings"])
+    assert count >= 2
+
+    adapter = FullAssessmentAdapter(
+        Mock(side_effect=[skipped_result, failed_result] + [
+            assessment_result for _ in range(count - 2)
+        ])
+    )
+
+    result = adapter(engine_report)
+
+    assert result["dynamic_assessment_summary"] == {
+        "status": "PARTIAL",
+        "total_findings": count,
+        "completed": count - 2,
+        "failed": 1,
+        "inconclusive": 0,
+        "skipped": 1
+    }
+
+    assert result["analysis_complete"] is False
+
+
+@pytest.mark.parametrize(
+    "status,outcome",
+    [
+        ("SKIPPED", "EXPLOIT_CONFIRMED"),
+        ("SKIPPED", "EXPLOIT_FAILED"),
+        ("SKIPPED", "INCONCLUSIVE"),
+        ("FAILED", "EXPLOIT_CONFIRMED"),
+        ("FAILED", "EXPLOIT_FAILED"),
+        ("FAILED", "NOT_APPLICABLE"),
+        ("COMPLETED", "NOT_APPLICABLE"),
+    ]
+)
+def test_incompatible_execution_outcome(
+    engine_report, assessment_result, status, outcome
+):
+    dynamic = assessment_result["dynamic_validation"]
+    dynamic["execution"]["status"] = status
+    dynamic["attack"]["outcome"] = outcome
+
+    adapter = FullAssessmentAdapter(
+        Mock(return_value=assessment_result)
+    )
+
+    with pytest.raises(
+        ValidationError,
+        match="Attack outcome is incompatible with execution status"
+    ):
+        adapter(engine_report)

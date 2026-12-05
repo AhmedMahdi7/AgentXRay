@@ -251,7 +251,7 @@ def get_findings(report_id: int, db: Session = Depends(get_db)):
             finding.finding_id, {}
         )
 
-        for field in ("ai_explanation", "dynamic_validation"):
+        for field in ("ai_explanation", "dynamic_validation", "risk_assessment"):
             if field in raw_finding:
                 item[field] = raw_finding[field]
 

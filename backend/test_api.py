@@ -539,7 +539,7 @@ def test_get_enriched_findings(client, sample_data):
     assert saved_finding["dynamic_validation"]["evidence"] == (
         dynamic_validation["evidence"]
     )
- 
+
 
 
 def test_full_assessment_background_integration(
@@ -694,7 +694,7 @@ def test_full_assessment_background_integration(
 
     finally:
         client.app.dependency_overrides.pop(get_pipeline, None)
- 
+
 
 def test_reject_invalid_ai_explanation(client, sample_data):
     from copy import deepcopy
@@ -1395,4 +1395,198 @@ def test_job_creation_failure_releases_capacity(
     finally:
         client.app.dependency_overrides.pop(
             get_pipeline, None
+        )
+@pytest.mark.parametrize(
+    "execution_status, attack_outcome",
+    [
+        ("COMPLETED", "EXPLOIT_CONFIRMED"),
+        ("COMPLETED", "EXPLOIT_FAILED"),
+        ("SKIPPED", "NOT_APPLICABLE"),
+        ("FAILED", "INCONCLUSIVE")
+    ]
+)
+def test_extended_assessment_api_roundtrip(
+    client,
+    sample_data,
+    execution_status,
+    attack_outcome
+):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+
+    assert len(data["findings"]) > 0
+
+    finding = data["findings"][0]
+
+    # Controlled risk assessment fixture.
+    risk_assessment = {
+        "status": "INSUFFICIENT_DATA",
+        "impact": {
+            "score": None,
+            "level": None,
+            "rationale": "Insufficient confirmed impact evidence.",
+            "evidence": []
+        },
+        "exploitability": {
+            "score": None,
+            "level": None,
+            "rationale": "Insufficient verified execution evidence.",
+            "evidence": []
+        },
+        "exposure": {
+            "score": None,
+            "level": None,
+            "rationale": "Deployment context is unavailable.",
+            "evidence": []
+        },
+        "missing_factors": [
+            "impact",
+            "exploitability",
+            "exposure"
+        ]
+    }
+
+    finding["risk_assessment_status"] = "INSUFFICIENT_DATA"
+    finding["risk_score"] = None
+    finding["severity"] = None
+    finding["risk_assessment"] = risk_assessment
+
+    dynamic_validation = {
+        "schema_version": "1.2.0",
+        "run_id": "run-api-extended-001",
+        "test_id": f"test-{finding['finding_id']}",
+        "target_agent": "AgentXRay-SyntheticTestAgent",
+        "execution": {
+            "status": execution_status,
+            "started_at": "2026-12-03T10:00:00Z",
+            "completed_at": "2026-12-03T10:00:15Z"
+        },
+        "attack": {
+            "category": "T-04_TOOL_MISUSE_EXPLOITATION",
+            "outcome": attack_outcome,
+            "description": "Controlled API integration fixture."
+        },
+        "evidence": [],
+        "metadata": {
+            "environment": "TEST",
+            "agent_version": "1.0.0",
+            "test_framework": "Inspect AI (Docker)",
+            "simulation_mode": (
+                "SYNTHETIC_TEST_AGENT_AND_MOCK_TOOLS"
+            ),
+            "simulation_disclaimer": (
+                "Dynamic validation executes against a "
+                "synthetic test agent and simulated "
+                "container-bound tools, not the "
+                "original target agent."
+            )
+        }
+    }
+
+    if execution_status == "COMPLETED":
+        dynamic_validation["metadata"][
+            "docker_network_isolation"
+        ] = (
+            "isolated_none"
+            if attack_outcome == "EXPLOIT_CONFIRMED"
+            else "unknown"
+        )
+
+        dynamic_validation["evidence"] = [
+            {
+                "evidence_id": "ev-api-001",
+                "type": (
+                    "TOOL_EXECUTION"
+                    if attack_outcome == "EXPLOIT_CONFIRMED"
+                    else "EXECUTION_LOG"
+                ),
+                "description": "Mock simulation evidence.",
+                "artifact_reference": "mock/api-evidence-001",
+                "timestamp": "2026-12-03T10:00:15Z"
+            }
+        ]
+
+    elif execution_status == "SKIPPED":
+        dynamic_validation["attack"]["category"] = (
+            "T-04_UNRESOLVED_TARGET_TOOL"
+        )
+
+    elif execution_status == "FAILED":
+        dynamic_validation["metadata"][
+            "docker_network_isolation"
+        ] = "unknown"
+
+    finding["dynamic_validation"] = dynamic_validation
+
+    expected_finding = deepcopy(finding)
+
+    # Store report through the HTTP API.
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 201, response.text
+
+    report_id = response.json()["report_id"]
+
+    # Retrieve complete report.
+    response = client.get(f"/reports/{report_id}")
+
+    assert response.status_code == 200
+
+    saved_report = response.json()
+
+    assert saved_report == data
+
+    # Retrieve findings through the dedicated endpoint.
+    response = client.get(
+        f"/reports/{report_id}/findings"
+    )
+
+    assert response.status_code == 200
+
+    saved_findings = response.json()
+
+    assert len(saved_findings) == data["findings_count"]
+
+    saved_finding = next(
+        item for item in saved_findings
+        if item["finding_id"] == finding["finding_id"]
+    )
+
+    assert saved_finding["report_id"] == report_id
+
+    # Preserve security-engine and simulation data.
+    for field in (
+        "finding_id",
+        "type",
+        "classification",
+        "severity",
+        "risk_score",
+        "reason",
+        "attack_path",
+        "risk_assessment_status",
+        "risk_assessment",
+        "evidence_mapping",
+        "evidence_inventory",
+        "mitre_mapping",
+        "dynamic_validation"
+    ):
+        if field in expected_finding:
+            assert saved_finding[field] == (
+                expected_finding[field]
+            ), f"Field changed: {field}"
+
+    # Synthetic results must not manufacture risk scores.
+    assert saved_finding["risk_score"] is None
+    assert saved_finding["severity"] is None
+
+    assert saved_finding["risk_assessment"] == risk_assessment
+
+    assert saved_finding["dynamic_validation"] == (
+        dynamic_validation
+    )
+
+    if execution_status == "SKIPPED":
+        assert "docker_network_isolation" not in (
+            saved_finding["dynamic_validation"]["metadata"]
         )

@@ -1,3 +1,4 @@
+
 from copy import deepcopy
 from typing import Callable
 
@@ -66,6 +67,7 @@ class FullAssessmentAdapter:
         completed_count = 0
         failed_count = 0
         inconclusive_count = 0
+        skipped_count = 0
 
         for finding in report["findings"]:
 
@@ -89,7 +91,10 @@ class FullAssessmentAdapter:
                 )
             )
 
-            if dynamic_validation.execution.status == "FAILED":
+            if dynamic_validation.execution.status == "SKIPPED":
+                skipped_count += 1
+
+            elif dynamic_validation.execution.status == "FAILED":
                 failed_count += 1
 
             elif dynamic_validation.attack.outcome == "INCONCLUSIVE":
@@ -109,6 +114,10 @@ class FullAssessmentAdapter:
         if failed_count > 0 or inconclusive_count > 0:
             assessment_status = "PARTIAL"
             report["analysis_complete"] = False
+
+        elif skipped_count > 0 and completed_count == 0:
+            assessment_status = "NOT_APPLICABLE"
+
         else:
             assessment_status = "COMPLETED"
 
@@ -117,7 +126,8 @@ class FullAssessmentAdapter:
             "total_findings": len(report["findings"]),
             "completed": completed_count,
             "failed": failed_count,
-            "inconclusive": inconclusive_count
+            "inconclusive": inconclusive_count,
+            "skipped": skipped_count
         }
 
         return ReportSchema.model_validate(
