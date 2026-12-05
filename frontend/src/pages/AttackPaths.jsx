@@ -24,6 +24,7 @@ import {
 import '@xyflow/react/dist/style.css'
 
 import AttackNode from '../components/attack-path/AttackNode.jsx'
+import WhatIfPanel from '../components/attack-path/WhatIfPanel.jsx'
 import { apiService } from '../services/api.js'
 import { normalizeArray } from '../services/reportMapper.js'
 
@@ -305,6 +306,8 @@ export default function AttackPaths() {
           description="Linked report findings"
         />
       </div>
+
+      <WhatIfPanel key={reportId} reportId={reportId} />
 
       {/* Path selector */}
       <section className="surface p-4">

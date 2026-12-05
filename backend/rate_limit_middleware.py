@@ -41,6 +41,14 @@ class RateLimitMiddleware:
         if method == "GET":
             limit = self.get_limit
             bucket = "GET"
+        elif (
+            method == "POST"
+            and path.startswith("/reports/")
+            and path.endswith("/what-if")
+            and len(path.split("/")) == 4
+        ):
+            limit = 5
+            bucket = ("POST", "/reports/{report_id}/what-if")
         else:
             limit = self.limits.get((method, path))
             bucket = (method, path)
