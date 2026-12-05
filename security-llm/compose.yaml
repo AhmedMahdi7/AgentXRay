@@ -1,0 +1,16 @@
+services:
+  default:
+    image: python:3.11-slim
+    command: tail -f /dev/null
+    network_mode: none
+    cpus: 0.5
+    mem_limit: 256m
+    memswap_limit: 256m
+    pids_limit: 64
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m

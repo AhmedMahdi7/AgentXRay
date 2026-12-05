@@ -18,12 +18,12 @@ def run_full_assessment(finding_json: dict) -> dict:
         raw_response = call_llm(system_prompt, user_prompt)
         ai_explanation = parse_llm_response(raw_response)
 
-        # 2. Dynamic Sandbox
+        # 1. Dynamic Sandbox
         dynamic_validation = run_dynamic_test(
             finding_id=finding_json.get("finding_id", "UNKNOWN"),
             attack_path=finding_json.get("attack_path", []),
             reason=finding_json.get("reason", "No reason provided."),
-            target_agent="AgentXRay-TestAgent",
+            target_agent="AgentXRay-SyntheticTestAgent",
             finding_type=finding_json.get("type")
         )
 

@@ -34,6 +34,9 @@ Mapping rules based on the finding's Type:
 - If Type is PROMPT_INJECTION or T-01 -> map to "LLM01:2026 Prompt Injection"
 - If Type is DATA_EXFILTRATION or T-02 -> map to "LLM02:2026 Sensitive Information Disclosure"
 - If Type is EXCESSIVE_AGENCY, TOOL_MISUSE, T-03, T-04, or T-05 -> map to "LLM03:2026 Excessive Agency"
+Note on Risk & Evidence: 
+- Explicitly state when referencing dynamic validation results that the sandbox test was executed against a synthetic test agent and simulated mock tools inside an isolated Docker environment, not the original production agent.
+- If dynamic validation shows SKIPPED or NOT_APPLICABLE, explain that runtime simulation was skipped (e.g., out-of-scope category or no explicit target tool identified) while the static finding still requires review.
 
 Do not use older versions like 2023, 2024, or 2025. Be concise but thorough."""
 
