@@ -73,3 +73,38 @@ def test_graph_builder_rejects_duplicate_node_ids():
     analysis = AgentAnalysis.model_validate(data)
     with pytest.raises(ValueError, match="duplicate node IDs"):
         build_security_graph(analysis)
+
+
+def test_graph_builder_preserves_risk_assessment_attributes():
+    file_path = (
+        Path(__file__).parent.parent
+        / "examples"
+        / "vulnerable_agent.json"
+    )
+
+    data = json.loads(file_path.read_text(encoding="utf-8"))
+
+    risk_assessment = {
+        "confidentiality_impact": {
+            "value": "HIGH",
+            "status": "CONFIRMED",
+            "evidence": [
+                {
+                    "file": "agent.py",
+                    "line": 25,
+                    "snippet": "test evidence"
+                }
+            ]
+        }
+    }
+
+    data["nodes"][0]["attributes"] = {
+        "risk_assessment": risk_assessment
+    }
+
+    analysis = AgentAnalysis.model_validate(data)
+    graph = build_security_graph(analysis)
+
+    assert graph.nodes[data["nodes"][0]["id"]]["attributes"] == {
+        "risk_assessment": risk_assessment
+    }

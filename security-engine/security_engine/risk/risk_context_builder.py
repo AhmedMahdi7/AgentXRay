@@ -34,10 +34,14 @@ CONTEXT_FIELDS = {
 
 def _get_evidence_list(evidence):
     if isinstance(evidence, dict):
-        return [evidence]
+        return [evidence] if evidence else []
 
     if isinstance(evidence, list):
-        return [item for item in evidence if isinstance(item, dict)]
+        return [
+            item
+            for item in evidence
+            if isinstance(item, dict) and item
+        ]
 
     return []
 

@@ -298,3 +298,39 @@ def test_build_context_does_not_infer_missing_provenance():
     context = build_risk_context(graph, ["runtime"])
 
     assert context.exploitability.runtime_test_result.provenance is None
+
+def _get_evidence_list(evidence):
+    if isinstance(evidence, dict):
+        return [evidence] if evidence else []
+
+    if isinstance(evidence, list):
+        return [
+            item
+            for item in evidence
+            if isinstance(item, dict) and item
+        ]
+
+    return []
+
+
+def test_build_context_rejects_empty_evidence_records():
+    graph = nx.DiGraph()
+
+    graph.add_node(
+        "db",
+        attributes={
+            "risk_assessment": {
+                "confidentiality_impact": {
+                    "value": "HIGH",
+                    "status": "CONFIRMED",
+                    "evidence": [{}],
+                }
+            }
+        },
+    )
+
+    context = build_risk_context(graph, ["db"])
+    result = context.impact.confidentiality_impact
+
+    assert result.value is None
+    assert result.status == "UNKNOWN"

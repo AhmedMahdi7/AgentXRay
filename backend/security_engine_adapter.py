@@ -35,6 +35,7 @@ class SecurityEngineAdapter:
         result = run_security_engine_detailed(analysis)
 
         report = build_security_report(result, graph)
+        report["original_analysis"] = analysis.model_dump(mode="json")
 
         return ReportSchema.model_validate(report).model_dump(
             mode="json"
