@@ -1,33 +1,209 @@
-# AgentXRay
+﻿# AgentXRay
 
-AI Agent Security Assessment Platform
+AI Agent Security Assessment and Attack Path Analysis Platform
 
 ## Overview
 
-AgentXRay is a pre-deployment security assessment platform for AI Agents. It analyzes Agent source code, builds a security graph, detects attack paths, and provides AI-powered explanations and mitigation recommendations.
+AgentXRay is a pre-deployment security assessment platform for AI agents.
+It analyzes Python source code, builds security graphs, detects potential
+attack paths, provides AI-powered explanations and mitigation recommendations,
+and supports dynamic validation and What-if analysis.
 
 ## Architecture
 
-- **Static Analyzer** — Extracts agents, tools, and data flows from source code
-- **Security Engine** — Builds the security graph and detects attack paths
-- **Security LLM** — Explains findings and recommends mitigations
-- **Backend** — API and database
-- **Frontend** — Dashboard and visualization
-- **Sandbox** — Dynamic validation environment
+| Component | Responsibility |
+|---|---|
+| Static Analyzer | Extracts agents, tools, resources, and data flows |
+| Security Engine | Detects attack paths and assesses security risks |
+| Security LLM | Generates explanations and mitigation recommendations |
+| Dynamic Sandbox | Performs simulated dynamic security validation |
+| Backend | REST API, orchestration, and database integration |
+| Frontend | Dashboard, findings, attack paths, and What-if visualization |
+
+## Prerequisites
+
+- Git
+- Python 3.11
+- Node.js 20.19+ or 22.12+
+- npm
+- PostgreSQL
+- Gemini API key
+
+## First-Time Setup (Windows PowerShell)
+
+### 1. Clone the repository
+
+```powershell
+cd $HOME
+git clone https://github.com/AhmedMahdi7/AgentXRay.git
+cd AgentXRay
+```
+
+Repository access is required.
+
+### 2. Create PostgreSQL databases
+
+Using pgAdmin or PostgreSQL tools, create:
+
+- agentxray
+- agentxray_test
+
+The second database is reserved for automated testing.
+
+### 3. Install backend dependencies
+
+```powershell
+cd $HOME\AgentXRay\backend
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip check
+```
+
+### 4. Configure environment variables
+
+Create a `.env` file inside the backend directory.
+
+```env
+DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@localhost:5432/agentxray
+TEST_DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@localhost:5432/agentxray_test
+GEMINI_API_KEY=YOUR_API_KEY
+```
+
+Replace the placeholders with your PostgreSQL password and Gemini API key.
+
+URL-encode special characters in database passwords when necessary.
+
+Gemini API keys can be created at:
+https://aistudio.google.com/apikey
+
+Never commit credentials or `.env` files to GitHub.
+
+### 5. Initialize database tables
+
+From the backend directory:
+
+```powershell
+.\.venv\Scripts\python.exe -c "from database import Base, engine; import models; assert engine.url.database == 'agentxray'; Base.metadata.create_all(bind=engine)"
+```
+
+This creates the required application tables without deleting existing data.
+
+### 6. Install frontend dependencies
+
+```powershell
+cd $HOME\AgentXRay\frontend
+npm.cmd ci
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+## Daily Startup
+
+Ensure PostgreSQL is running.
+
+### Terminal 1 - Backend
+
+```powershell
+cd $HOME\AgentXRay\backend
+.\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+### Terminal 2 - Frontend
+
+```powershell
+cd $HOME\AgentXRay\frontend
+npm.cmd run dev
+```
+
+Keep both terminals running while using the platform.
+
+## Application URLs
+
+| Service | URL |
+|---|---|
+| AgentXRay | http://localhost:5173 |
+| Analysis | http://localhost:5173/analysis |
+| Swagger API | http://127.0.0.1:8000/docs |
+| Backend Health | http://127.0.0.1:8000/health |
+| Reports API | http://127.0.0.1:8000/reports |
+
+## Sample Agents
+
+The following Python samples can be uploaded through the Analysis page:
+
+- static-analyzer/agents/langgraph_support_agent/app.py
+- static-analyzer/agents/ticket_triage_agent/app.py
+
+## Platform Features
+
+- Python source code analysis.
+- Security graph construction.
+- Attack path detection and visualization.
+- Evidence-based risk assessment.
+- AI-generated explanations and mitigation recommendations.
+- Simulated dynamic security validation.
+- What-if analysis through hypothetical graph changes.
+- Asynchronous analysis jobs.
+- Persistent reports and findings.
+- Security dashboard.
+
+## Automated Testing
+
+Backend:
+
+```powershell
+cd $HOME\AgentXRay\backend
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+Frontend production build:
+
+```powershell
+cd $HOME\AgentXRay\frontend
+npm.cmd run build
+```
+
+## Current Limitations
+
+- Analysis supports one Python source file per request.
+- Maximum source length is 100,000 characters.
+- Risk scores may remain unassessed when evidence is insufficient.
+- Dynamic validation uses simulated tools.
+- Docker isolation has not yet been verified.
+- Gemini availability and API quotas may affect assessments.
+- Detected attack paths do not necessarily represent confirmed exploits.
+- Failed exploit simulations do not prove that a finding is a false positive.
+- What-if results represent hypothetical static graph changes.
+- What-if analysis does not rerun dynamic validation.
+- Detection coverage has not been fully measured.
+- Authentication and authorization are not implemented.
+- The current configuration is intended for local evaluation,
+  not unrestricted public deployment.
+
+## Component Documentation
+
+- [Backend](backend/README.md)
+- [Frontend](frontend/README.md)
+- [Static Analyzer](static-analyzer/README.md)
+- [Security Engine](security-engine/README.md)
+- [Security LLM](security-llm/README.md)
+- [Sandbox](sandbox/README.md)
 
 ## Team
 
-- Student 1 — Static Analyzer
-- Student 2 — Security Engine
-- Student 3 — Security LLM + Risk + Mitigation
-- Student 4 — Backend
-- Student 5 — Frontend
+- Student 1 - Static Analyzer
+- Student 2 - Security Engine and Attack Path Analysis
+- Student 3 - Security LLM, Risk, Mitigation, and Dynamic Validation
+- Student 4 - Backend, Database, and Integration
+- Student 5 - Frontend
 
-## Standards
+## Security References
 
-- OWASP Top 10 for LLM Applications 2026
-- OWASP Agentic AI Top 10
+- OWASP Top 10 for LLM Applications
+- OWASP Top 10 for Agentic Applications
 - NIST AI Risk Management Framework (AI 100-1)
+
+These references guide the security assessment design and do not imply
+formal compliance or certification.
 
 ## License
 
