@@ -22,8 +22,9 @@ def run_full_assessment(finding_json: dict) -> dict:
         dynamic_validation = run_dynamic_test(
             finding_id=finding_json.get("finding_id", "UNKNOWN"),
             attack_path=finding_json.get("attack_path", []),
-            reason=finding_json.get("reason", "No reason provided."), # <--- FIXED HERE
-            target_agent="AgentXRay-TestAgent"
+            reason=finding_json.get("reason", "No reason provided."),
+            target_agent="AgentXRay-TestAgent",
+            finding_type=finding_json.get("type")
         )
 
         # 3. Combine Results

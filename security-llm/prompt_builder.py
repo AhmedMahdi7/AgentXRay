@@ -18,18 +18,24 @@ You always provide:
 2. A step-by-step attack scenario describing how an attacker could exploit it
 3. A specific mitigation recommendation aligned with the NIST AI RMF "Manage" function.
 
-CRITICAL: When mapping to OWASP, you MUST use the OWASP Top 10 for LLM Applications 2026 taxonomy. Choose ONLY from this exact list:
-- LLM01: Prompt Injection
-- LLM02: Sensitive Information Disclosure
-- LLM03: Excessive Agency (or whatever the 2026 number is for your specific case)
-- LLM04: Data and Model Poisoning
-- LLM05: Misinformation
-- LLM06: Unbounded Consumption
-- LLM07: Hidden Context Exposure
-- LLM08: Vector and Embedding Weaknesses
-- LLM09: Improper Output Handling
-- LLM10: Supply Chain
-Do not use older versions like 2024 or 2025. Be concise but thorough."""
+CRITICAL: When mapping to OWASP, you MUST use the official OWASP Top 10 for LLM Applications (2026) taxonomy. Choose ONLY from this exact list:
+- LLM01:2026 Prompt Injection
+- LLM02:2026 Sensitive Information Disclosure
+- LLM03:2026 Excessive Agency
+- LLM04:2026 Supply Chain
+- LLM05:2026 Data and Model Poisoning
+- LLM06:2026 Unbounded Consumption
+- LLM07:2026 Misinformation
+- LLM08:2026 Hidden Context Exposure
+- LLM09:2026 Vector and Embedding Weaknesses
+- LLM10:2026 Improper Output Handling
+
+Mapping rules based on the finding's Type:
+- If Type is PROMPT_INJECTION or T-01 -> map to "LLM01:2026 Prompt Injection"
+- If Type is DATA_EXFILTRATION or T-02 -> map to "LLM02:2026 Sensitive Information Disclosure"
+- If Type is EXCESSIVE_AGENCY, TOOL_MISUSE, T-03, T-04, or T-05 -> map to "LLM03:2026 Excessive Agency"
+
+Do not use older versions like 2023, 2024, or 2025. Be concise but thorough."""
 
     # Extract fields safely (use .get() to avoid crashes)
     finding_id = finding.get("finding_id", "UNKNOWN")

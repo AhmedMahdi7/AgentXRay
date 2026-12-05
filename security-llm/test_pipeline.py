@@ -8,11 +8,11 @@ import time
 # 1. Sample Finding (Student 2's real output)
 finding = {
     "finding_id": "TOOL-002",
-    "type": "TOOL_MISUSE",
+    "type": "DATA_EXFILTRATION",
     "severity": "HIGH",
     "risk_score": 85.0,
     "attack_path": ["src_85879084", "llm_c4a72dc6", "tool_0f99dd6e", "sink_ec105a6b"],
-    "reason": "Untrusted input can potentially influence an LLM that uses a privileged tool leading to an external effect. The tool 'notify_team' sends data to an external webhook."
+    "reason": "The tool 'notify_team' sends data to an external webhook."
 }
 
 print("=" * 60)
