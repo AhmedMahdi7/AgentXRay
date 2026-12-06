@@ -146,6 +146,26 @@ The following Python samples can be uploaded through the Analysis page:
 - Persistent reports and findings.
 - Security dashboard.
 
+## Risk Assessment and Risk Indicators
+
+The Security Engine extracts descriptive indicators for each attack path:
+
+- Graph facts: observed nodes, relationships, and evidence.
+- Impact indicators: sensitive resources and security-relevant operations.
+- Exposure indicators: entry points and architectural conditions.
+
+These indicators do not independently assign risk scores or confirm exploitation.
+
+Risk scores and severity remain unassessed when confirmed evidence is insufficient.
+
+Risk indicators are preserved in stored reports and exposed through:
+
+- GET /reports/{report_id}
+- GET /reports/{report_id}/findings
+
+Existing reports without risk_indicators remain compatible.
+Explicit null values are also preserved.
+
 ## Automated Testing
 
 Backend:
@@ -161,6 +181,35 @@ Frontend production build:
 cd $HOME\AgentXRay\frontend
 npm.cmd run build
 ```
+
+### Risk Indicators Integration Verification
+
+Local verification results (December 2026):
+
+| Test | Result |
+|---|---|
+| Backend regression suite | 173 passed, 2 warnings |
+| Security Engine suite | 560 passed, 16 skipped, 2 failed |
+| Context enrichment integration | 6 passed |
+| Risk indicators database storage | 3 passed |
+| Risk indicators API tests | 7 passed |
+| Real LangGraph integration | 14 of 14 findings enriched |
+
+Focused tests are included in the regression suite totals.
+
+The two Security Engine failures concern Windows AppContainer
+filesystem isolation and Windows Job Object memory enforcement.
+
+Both failures were reproduced on the unchanged baseline commit
+666ecf8 before the risk indicators integration changes.
+
+Their root causes remain unresolved. Native Windows isolation
+must not be considered fully verified.
+
+The real LangGraph integration used the Static Analyzer and
+Security Engine adapters without invoking Gemini or Docker.
+
+Risk scores and severity remained unassessed as expected.
 
 ## Current Limitations
 

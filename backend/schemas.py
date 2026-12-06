@@ -7,7 +7,8 @@ from pydantic import (
     ConfigDict,
     Field,
     field_validator,
-    model_validator
+    model_validator,
+    model_serializer
 )
 
 from ai_explanation_schema import AIExplanationSchema
@@ -130,6 +131,15 @@ class ExternalContextRequest(BaseModel):
 
         return self
 
+
+class RiskIndicatorsSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    graph_facts: dict[str, Any]
+    impact_indicators: dict[str, Any]
+    exposure_indicators: dict[str, Any]
+
+
 class FindingSchema(BaseModel):
     model_config = ConfigDict(extra="allow", strict=True)
 
@@ -145,10 +155,20 @@ class FindingSchema(BaseModel):
     )
 
     risk_assessment_status: str = Field(max_length=128)
+    risk_indicators: RiskIndicatorsSchema | None = None
 
     evidence_mapping: dict[str, Any]
     evidence_inventory: dict[str, Any]
     mitre_mapping: dict[str, Any]
+
+    @model_serializer(mode="wrap")
+    def serialize_finding(self, handler):
+        data = handler(self)
+
+        if "risk_indicators" not in self.model_fields_set:
+            data.pop("risk_indicators", None)
+
+        return data
 
     @field_validator("finding_id")
     @classmethod

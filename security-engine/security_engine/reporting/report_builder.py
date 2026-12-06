@@ -218,6 +218,11 @@ def build_security_report(
                 if finding.risk_assessment is not None
                 else None
             ),
+            "risk_indicators": (
+                finding.risk_indicators.model_dump(mode="json")
+                if finding.risk_indicators is not None
+                else None
+            ),
             "evidence_mapping": evidence_mapping,
             "evidence_inventory": evidence_inventory,
             "mitre_mapping": mitre_mapping,
@@ -241,6 +246,7 @@ def build_security_report(
         },
         "limitations": [
             "Mapped graph evidence is traceability information, not proof of exploitation.",
+            "Risk indicators describe observed graph facts and architectural conditions; they do not independently confirm exploitation or assign risk scores.",
             "A valid runtime attestation authenticates a trusted runner assertion; it does not prove the test models a real-world attack.",
             "Evidence provenance labels other than RUNTIME_TEST remain caller-declared; SHA-256 binds records to payloads but does not authenticate their origin.",
             "Every RUNTIME_TEST reference in a mapping requires a valid, unexpired Ed25519 attestation, an active independently provisioned key, a persistent replay store, and a matching approved test artifact in the trusted test registry.",

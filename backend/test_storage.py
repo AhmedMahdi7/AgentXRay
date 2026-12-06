@@ -240,3 +240,101 @@ def test_enriched_report_storage(validation_case):
 
     finally:
         test_engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "indicator_case",
+    ["absent", "null", "object"]
+)
+def test_risk_indicators_storage(indicator_case):
+    test_engine = get_test_engine()
+
+    try:
+        Base.metadata.create_all(bind=test_engine)
+
+        TestSessionLocal = sessionmaker(
+            autocommit=False,
+            autoflush=False,
+            bind=test_engine
+        )
+
+        file = (
+            Path(__file__).parent
+            / "samples"
+            / "devops_agent_final_report.json"
+        )
+
+        data = ReportSchema.model_validate_json(
+            file.read_text(encoding="utf-8-sig")
+        ).model_dump(mode="json")
+
+        assert data["findings"]
+
+        finding = data["findings"][0]
+        finding.pop("risk_indicators", None)
+
+        if indicator_case == "null":
+            finding["risk_indicators"] = None
+
+        elif indicator_case == "object":
+            finding["risk_indicators"] = {
+                "graph_facts": {
+                    "attack_path": finding["attack_path"]
+                },
+                "impact_indicators": {
+                    "assessment_status": "INDICATORS_ONLY",
+                    "risk_values_assigned": False,
+                    "indicators": []
+                },
+                "exposure_indicators": {
+                    "assessment_status": "INDICATORS_ONLY",
+                    "risk_values_assigned": False,
+                    "indicators": []
+                }
+            }
+
+        validated = ReportSchema.model_validate(data)
+
+        assert validated.model_dump(mode="json") == data
+
+        with TestSessionLocal() as db:
+            report = create_report(db, validated)
+            report_id = report.id
+
+        try:
+            with TestSessionLocal() as db:
+                saved_report = get_report(db, report_id)
+                findings = get_findings(db, report_id)
+
+                assert saved_report is not None
+                assert len(findings) == validated.findings_count
+                assert saved_report.raw_report == data
+
+                saved_finding = (
+                    saved_report.raw_report["findings"][0]
+                )
+
+                if indicator_case == "absent":
+                    assert "risk_indicators" not in saved_finding
+                else:
+                    assert saved_finding["risk_indicators"] == (
+                        finding["risk_indicators"]
+                    )
+
+                assert saved_finding["risk_score"] == (
+                    finding["risk_score"]
+                )
+
+                assert saved_finding["severity"] == (
+                    finding["severity"]
+                )
+
+        finally:
+            with TestSessionLocal() as db:
+                saved_report = get_report(db, report_id)
+                if saved_report is not None:
+                    db.delete(saved_report)
+                    db.commit()
+
+    finally:
+        test_engine.dispose()

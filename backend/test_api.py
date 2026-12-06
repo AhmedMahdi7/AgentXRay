@@ -1618,3 +1618,125 @@ def test_extended_assessment_api_roundtrip(
         assert "docker_network_isolation" not in (
             saved_finding["dynamic_validation"]["metadata"]
         )
+
+
+@pytest.mark.parametrize(
+    "indicator_case",
+    ["absent", "null", "object"]
+)
+def test_risk_indicators_api_roundtrip(
+    client, sample_data, indicator_case
+):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+    finding = data["findings"][0]
+
+    finding.pop("risk_indicators", None)
+
+    if indicator_case == "null":
+        finding["risk_indicators"] = None
+
+    elif indicator_case == "object":
+        finding["risk_indicators"] = {
+            "graph_facts": {
+                "attack_path": finding["attack_path"]
+            },
+            "impact_indicators": {
+                "assessment_status": "INDICATORS_ONLY",
+                "risk_values_assigned": False,
+                "indicators": []
+            },
+            "exposure_indicators": {
+                "assessment_status": "INDICATORS_ONLY",
+                "risk_values_assigned": False,
+                "indicators": []
+            }
+        }
+
+    response = client.post("/reports", json=data)
+    assert response.status_code == 201, response.text
+
+    report_id = response.json()["report_id"]
+
+    response = client.get(f"/reports/{report_id}")
+    assert response.status_code == 200
+    assert response.json() == data
+
+    response = client.get(
+        f"/reports/{report_id}/findings"
+    )
+
+    assert response.status_code == 200
+
+    findings = response.json()
+
+    assert len(findings) == data["findings_count"]
+
+    saved_finding = next(
+        item for item in findings
+        if item["finding_id"] == finding["finding_id"]
+    )
+
+    if indicator_case == "absent":
+        assert "risk_indicators" not in saved_finding
+    else:
+        assert saved_finding["risk_indicators"] == (
+            finding["risk_indicators"]
+        )
+
+    for field in (
+        "finding_id",
+        "type",
+        "classification",
+        "severity",
+        "risk_score",
+        "reason",
+        "attack_path",
+        "risk_assessment_status",
+        "risk_assessment",
+        "evidence_mapping",
+        "evidence_inventory",
+        "mitre_mapping"
+    ):
+        if field in finding:
+            assert saved_finding[field] == finding[field]
+
+
+@pytest.mark.parametrize(
+    "invalid_indicators",
+    [
+        "invalid",
+        {},
+        {
+            "graph_facts": [],
+            "impact_indicators": {},
+            "exposure_indicators": {}
+        },
+        {
+            "graph_facts": {},
+            "impact_indicators": {},
+            "exposure_indicators": {},
+            "unexpected_field": True
+        }
+    ]
+)
+def test_reject_invalid_risk_indicators(
+    client, sample_data, invalid_indicators
+):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+
+    data["findings"][0]["risk_indicators"] = (
+        invalid_indicators
+    )
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 422
+
+    assert any(
+        "risk_indicators" in error["loc"]
+        for error in response.json()["detail"]
+    )

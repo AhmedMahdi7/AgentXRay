@@ -376,7 +376,17 @@ def test_path_search_is_partial_when_count_exceeds_limit():
     assert result.reason == "PATH_LIMIT"
 
 def test_engine_reports_incomplete_when_one_rule_is_partial(monkeypatch):
-    graph = nx.DiGraph()
+    graph = _graph(
+        [
+            ("source", "UNTRUSTED_SOURCE"),
+            ("llm", "LLM"),
+            ("target", "PRIVILEGED_TOOL"),
+        ],
+        [
+            ("source", "llm", {"type": "DATA_FLOW"}),
+            ("llm", "target", {"type": "TOOL_INVOCATION"}),
+        ],
+    )
 
     monkeypatch.setattr(
         security_engine_module,

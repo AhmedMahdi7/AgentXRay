@@ -166,6 +166,12 @@ class RiskAssessmentInput(BaseModel):
     exposure: ExposureContext = Field(default_factory=ExposureContext)
 
 
+class RiskIndicators(BaseModel):
+    graph_facts: dict[str, Any]
+    impact_indicators: dict[str, Any]
+    exposure_indicators: dict[str, Any]
+
+
 class Finding(BaseModel):
     finding_id: str
     type: str
@@ -174,6 +180,7 @@ class Finding(BaseModel):
     attack_path: list[str]
     reason: str
     risk_assessment: RiskAssessment | None = None
+    risk_indicators: RiskIndicators | None = None
 
 
 class CorrelatedAttackPath(BaseModel):

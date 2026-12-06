@@ -9,6 +9,10 @@ from security_engine.risk.assessment_context_assembler import (
     assemble_risk_assessment_input,
 )
 
+from security_engine.risk.risk_context_enrichment import extract_graph_facts
+from security_engine.risk.impact_context_enrichment import extract_impact_indicators
+from security_engine.risk.exposure_context_enrichment import extract_exposure_indicators
+
 from security_engine.risk.risk_service import assess_risk
 from security_engine.risk.risk_engine import (
     calculate_risk_score,
@@ -19,6 +23,7 @@ from security_engine.models.models import (
     AgentAnalysis,
     Finding,
     RiskAssessmentInput,
+    RiskIndicators,
     SecurityAnalysisResult,
 )
 
@@ -91,6 +96,19 @@ def run_security_graph_detailed(
 
     # Step 4: Perform centralized, per-Finding risk assessment.
     for finding in all_findings:
+
+        # Extract descriptive indicators without assigning risk values.
+        finding.risk_indicators = RiskIndicators(
+            graph_facts=extract_graph_facts(
+                graph, finding.attack_path
+            ),
+            impact_indicators=extract_impact_indicators(
+                graph, finding.attack_path
+            ),
+            exposure_indicators=extract_exposure_indicators(
+                graph, finding.attack_path
+            ),
+        )
 
         # Extract graph-derived context for this specific attack path.
         graph_context = build_risk_context(

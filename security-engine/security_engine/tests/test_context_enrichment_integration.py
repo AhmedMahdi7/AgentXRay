@@ -205,3 +205,85 @@ def test_enrichment_does_not_mutate_original_graph(
             real_security_graph.edges[edge]["attributes"]
             == original
         )
+
+
+def test_engine_and_report_preserve_risk_indicators(
+    real_security_graph,
+):
+    from copy import deepcopy
+    from security_engine.engine import run_security_graph_detailed
+    from security_engine.reporting.report_builder import (
+        build_security_report,
+    )
+
+    graph = real_security_graph
+
+    original_nodes = deepcopy(dict(graph.nodes(data=True)))
+    original_edges = deepcopy({
+        (source, target): data
+        for source, target, data in graph.edges(data=True)
+    })
+    original_metadata = deepcopy(graph.graph)
+
+    result = run_security_graph_detailed(graph)
+
+    assert result.findings
+
+    report = build_security_report(result, graph)
+
+    assert report["findings_count"] == len(result.findings)
+
+    reported_findings = {
+        item["finding_id"]: item
+        for item in report["findings"]
+    }
+
+    for finding in result.findings:
+        indicators = finding.risk_indicators
+
+        assert indicators is not None
+
+        assert indicators.graph_facts == extract_graph_facts(
+            graph, finding.attack_path
+        )
+
+        assert indicators.impact_indicators == (
+            extract_impact_indicators(graph, finding.attack_path)
+        )
+
+        assert indicators.exposure_indicators == (
+            extract_exposure_indicators(graph, finding.attack_path)
+        )
+
+        assert indicators.impact_indicators[
+            "risk_values_assigned"
+        ] is False
+
+        assert indicators.exposure_indicators[
+            "risk_values_assigned"
+        ] is False
+
+        emitted = reported_findings[finding.finding_id]
+
+        assert emitted["risk_indicators"] == (
+            indicators.model_dump(mode="json")
+        )
+
+        assert finding.risk_assessment is not None
+        assert finding.risk_assessment.status == "INSUFFICIENT_DATA"
+        assert finding.risk_score is None
+        assert finding.severity is None
+
+        assert emitted["risk_score"] is None
+        assert emitted["severity"] is None
+
+    assert dict(graph.nodes(data=True)) == original_nodes
+
+    assert {
+        (source, target): data
+        for source, target, data in graph.edges(data=True)
+    } == original_edges
+
+    assert graph.graph == original_metadata
+
+    json.dumps(report)
