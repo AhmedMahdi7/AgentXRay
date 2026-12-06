@@ -129,3 +129,31 @@ def update_analysis_job(
 
     db.refresh(job)
     return job
+
+
+def recover_interrupted_jobs(db: Session) -> int:
+    try:
+        recovered_count = (
+            db.query(AnalysisJob)
+            .filter(
+                AnalysisJob.status.in_(("PENDING", "RUNNING"))
+            )
+            .update(
+                {
+                    AnalysisJob.status: "FAILED",
+                    AnalysisJob.error_message: (
+                        "Analysis interrupted by server restart. "
+                        "Please submit a new analysis."
+                    ),
+                    AnalysisJob.completed_at: datetime.now(timezone.utc)
+                },
+                synchronize_session=False
+            )
+        )
+
+        db.commit()
+        return recovered_count
+
+    except Exception:
+        db.rollback()
+        raise 

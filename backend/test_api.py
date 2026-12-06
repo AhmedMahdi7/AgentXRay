@@ -21,7 +21,7 @@ def isolate_real_pipeline(monkeypatch):
 
 @pytest.fixture
 def client():
-    test_app = create_app()
+    test_app = create_app(recover_jobs=False)
     test_engine = get_test_engine()
 
     try:
@@ -1102,7 +1102,7 @@ def test_rate_limit_separate_ips():
     from fastapi.testclient import TestClient
     from main import create_app
 
-    test_app = create_app()
+    test_app = create_app(recover_jobs=False)
 
     with TestClient(
         test_app,

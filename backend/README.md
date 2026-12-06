@@ -311,7 +311,11 @@ and the backend attempts to mark the job as FAILED.
 Background tasks run inside the application process using FastAPI
 BackgroundTasks and separate database sessions.
 
-Jobs are not guaranteed to resume after a server restart.
+### Background Job Recovery
+
+On startup, interrupted PENDING and RUNNING jobs are marked as FAILED with an error message and completion timestamp. Existing completed jobs, failed jobs, and stored reports are preserved.
+
+Interrupted jobs must be submitted again. Recovery requires a single backend process per database. Stop the previous instance before restarting. Multiple workers are not supported.
 
 ## Dynamic Validation Contract
 
@@ -510,6 +514,12 @@ Tested integration commit: ecef5b6.
 ```
 
 These results apply to the tested backend revision.
+
+Latest local regression test (December 6, 2026):
+
+**163 passed, 2 warnings in 13.88s.**
+
+Includes two new background job recovery tests using the dedicated test database. Recovery after actual forced process termination remains to be verified.
 
 Automated backend tests do not independently establish full
 detection coverage, live exploit validity, or Docker isolation.

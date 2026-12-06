@@ -1,7 +1,9 @@
 
 from fastapi.testclient import TestClient
 
-from main import app, allowed_origins
+from main import create_app, allowed_origins
+
+app = create_app(recover_jobs=False)
 
 
 def test_cors_allowed_origin():

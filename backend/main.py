@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 
 import os
 
@@ -389,8 +390,25 @@ def get_analysis_job_status(
 
 
 # Application Factory
-def create_app(title: str = "AgentXRay Backend") -> FastAPI:
-    application = FastAPI(title=title)
+def create_app(
+    title: str = "AgentXRay Backend",
+    *,
+    recovery_session_factory=SessionLocal,
+    recover_jobs: bool = False
+) -> FastAPI:
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI):
+        if recover_jobs:
+            with recovery_session_factory() as db:
+                crud.recover_interrupted_jobs(db)
+
+        yield
+
+    application = FastAPI(
+        title=title,
+        lifespan=lifespan
+    )
 
     application.state.analysis_limiter = AnalysisLimiter(
         max_concurrent=2
@@ -412,4 +430,4 @@ def create_app(title: str = "AgentXRay Backend") -> FastAPI:
     return application
 
 
-app = create_app()
+app = create_app(recover_jobs=True) 
