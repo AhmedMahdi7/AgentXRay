@@ -1,6 +1,13 @@
+from pathlib import PureWindowsPath
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, model_validator, model_serializer
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    field_validator,
+    model_validator,
+    model_serializer,
+)
 
 
 class ExecutionSchema(BaseModel):
@@ -19,7 +26,7 @@ class AttackSchema(BaseModel):
         "EXPLOIT_CONFIRMED",
         "EXPLOIT_FAILED",
         "INCONCLUSIVE",
-        "NOT_APPLICABLE"
+        "NOT_APPLICABLE",
     ]
     description: str
 
@@ -34,6 +41,39 @@ class EvidenceSchema(BaseModel):
     timestamp: str
 
 
+class ContainerEnvironmentSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    container_id: str
+    network_interfaces: list[str]
+    non_loopback_ipv4_routes: list[str]
+    external_egress_probe: str
+    cgroup_memory_max: str
+    cgroup_cpu_max: str
+    read_only_rootfs: bool
+    isolation_summary: str
+
+
+class ContainerInspectionStatusSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    status: Literal[
+        "inspection_unavailable",
+        "not_collected",
+        "parse_error",
+    ]
+    raw: str | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_status(self, handler):
+        data = handler(self)
+
+        if "raw" not in self.model_fields_set:
+            data.pop("raw", None)
+
+        return data
+
+
 class MetadataSchema(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -45,6 +85,17 @@ class MetadataSchema(BaseModel):
     simulation_disclaimer: str | None = None
     docker_network_isolation: str | None = None
 
+    compose_file: str | None = None
+    container_environment: ContainerEnvironmentSchema | ContainerInspectionStatusSchema | None = None
+
+    @field_validator("compose_file")
+    @classmethod
+    def sanitize_compose_file(cls, value):
+        if value is None:
+            return None
+
+        return PureWindowsPath(value).name
+
     @model_serializer(mode="wrap")
     def serialize_metadata(self, handler):
         data = handler(self)
@@ -53,6 +104,8 @@ class MetadataSchema(BaseModel):
             "simulation_mode",
             "simulation_disclaimer",
             "docker_network_isolation",
+            "compose_file",
+            "container_environment",
         )
 
         for field in optional_fields:
@@ -80,10 +133,10 @@ class DynamicValidationSchema(BaseModel):
             "COMPLETED": {
                 "EXPLOIT_CONFIRMED",
                 "EXPLOIT_FAILED",
-                "INCONCLUSIVE"
+                "INCONCLUSIVE",
             },
             "FAILED": {"INCONCLUSIVE"},
-            "SKIPPED": {"NOT_APPLICABLE"}
+            "SKIPPED": {"NOT_APPLICABLE"},
         }
 
         if self.attack.outcome not in allowed_outcomes[self.execution.status]:

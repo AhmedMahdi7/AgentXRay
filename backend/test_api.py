@@ -1517,6 +1517,34 @@ def test_extended_assessment_api_roundtrip(
             "docker_network_isolation"
         ] = "unknown"
 
+    # New Docker Compose metadata integration coverage.
+    dynamic_validation["metadata"]["compose_file"] = "compose.yaml"
+
+    if execution_status == "COMPLETED":
+        confirmed = attack_outcome == "EXPLOIT_CONFIRMED"
+
+        dynamic_validation["metadata"]["container_environment"] = {
+            "container_id": "test-container-001",
+            "network_interfaces": ["lo"] if confirmed else ["lo", "eth0"],
+            "non_loopback_ipv4_routes": [] if confirmed else ["eth0"],
+            "external_egress_probe": (
+                "blocked_ENETUNREACH" if confirmed else "unknown"
+            ),
+            "cgroup_memory_max": "268435456",
+            "cgroup_cpu_max": "50000 100000",
+            "read_only_rootfs": True,
+            "isolation_summary": (
+                "verified_loopback_only_and_egress_blocked"
+                if confirmed
+                else "partial_or_unverified_isolation"
+            ),
+        }
+
+    elif execution_status == "FAILED":
+        dynamic_validation["metadata"]["container_environment"] = {
+            "status": "inspection_unavailable"
+        }
+
     finding["dynamic_validation"] = dynamic_validation
 
     expected_finding = deepcopy(finding)

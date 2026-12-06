@@ -187,3 +187,138 @@ def test_skipped_simulation_without_network_metadata(
     assert result.attack.outcome == "NOT_APPLICABLE"
     assert result.evidence == []
     assert result.model_dump(mode="json") == sample_validation
+
+@pytest.fixture
+def container_environment():
+    return {
+        "container_id": "test-container-001",
+        "network_interfaces": ["lo"],
+        "non_loopback_ipv4_routes": [],
+        "external_egress_probe": "blocked_ENETUNREACH",
+        "cgroup_memory_max": "268435456",
+        "cgroup_cpu_max": "50000 100000",
+        "read_only_rootfs": True,
+        "isolation_summary": (
+            "verified_loopback_only_and_egress_blocked"
+        ),
+    }
+
+
+def test_container_environment_preserved(
+    sample_validation,
+    container_environment,
+):
+    sample_validation["metadata"]["container_environment"] = (
+        container_environment
+    )
+
+    result = DynamicValidationSchema.model_validate(
+        sample_validation
+    )
+
+    assert result.model_dump(mode="json") == sample_validation
+
+
+@pytest.mark.parametrize("path", [
+    r"C:\Users\developer\AgentXRay\security-llm\compose.yaml",
+    "/home/developer/AgentXRay/security-llm/compose.yaml",
+    "compose.yaml",
+])
+def test_compose_path_sanitized(sample_validation, path):
+    sample_validation["metadata"]["compose_file"] = path
+
+    result = DynamicValidationSchema.model_validate(
+        sample_validation
+    )
+
+    assert result.metadata.compose_file == "compose.yaml"
+    assert result.model_dump(mode="json")["metadata"][
+        "compose_file"
+    ] == "compose.yaml"
+
+
+@pytest.mark.parametrize("inspection", [
+    {"status": "inspection_unavailable"},
+    {"status": "not_collected"},
+    {"status": "parse_error", "raw": "Invalid JSON output"},
+])
+def test_container_inspection_unavailable(
+    sample_validation,
+    inspection,
+):
+    sample_validation["execution"]["status"] = "FAILED"
+    sample_validation["attack"]["outcome"] = "INCONCLUSIVE"
+    sample_validation["evidence"] = []
+    sample_validation["metadata"]["container_environment"] = (
+        inspection
+    )
+
+    result = DynamicValidationSchema.model_validate(
+        sample_validation
+    )
+
+    assert result.model_dump(mode="json") == sample_validation
+
+
+def test_invalid_container_field_type(
+    sample_validation,
+    container_environment,
+):
+    container_environment["read_only_rootfs"] = "true"
+    sample_validation["metadata"]["container_environment"] = (
+        container_environment
+    )
+
+    with pytest.raises(ValidationError):
+        DynamicValidationSchema.model_validate(sample_validation)
+
+
+def test_unknown_container_field_rejected(
+    sample_validation,
+    container_environment,
+):
+    container_environment["unexpected_field"] = True
+    sample_validation["metadata"]["container_environment"] = (
+        container_environment
+    )
+
+    with pytest.raises(ValidationError):
+        DynamicValidationSchema.model_validate(sample_validation)
+
+
+def test_incomplete_container_environment_rejected(
+    sample_validation,
+    container_environment,
+):
+    del container_environment["network_interfaces"]
+    sample_validation["metadata"]["container_environment"] = (
+        container_environment
+    )
+
+    with pytest.raises(ValidationError):
+        DynamicValidationSchema.model_validate(sample_validation)
+
+
+def test_invalid_inspection_status_rejected(sample_validation):
+    sample_validation["metadata"]["container_environment"] = {
+        "status": "unknown_status"
+    }
+
+    with pytest.raises(ValidationError):
+        DynamicValidationSchema.model_validate(sample_validation)
+
+
+def test_skipped_with_compose_metadata(sample_validation):
+    sample_validation["execution"]["status"] = "SKIPPED"
+    sample_validation["attack"]["outcome"] = "NOT_APPLICABLE"
+    sample_validation["evidence"] = []
+    sample_validation["metadata"]["compose_file"] = "compose.yaml"
+
+    result = DynamicValidationSchema.model_validate(
+        sample_validation
+    )
+
+    metadata = result.model_dump(mode="json")["metadata"]
+
+    assert "container_environment" not in metadata
+    assert result.model_dump(mode="json") == sample_validation
