@@ -2,6 +2,7 @@ from collections import Counter
 
 from security_engine_adapter import (
     AgentAnalysis,
+    build_reported_context,
     build_security_graph,
     build_security_report,
 )
@@ -27,7 +28,7 @@ def summarize_findings(report):
     )
 
 
-def run_what_if(original_analysis: dict, change: WhatIfChange) -> dict:
+def run_what_if(original_analysis: dict, change: WhatIfChange, external_context=None) -> dict:
     analysis = AgentAnalysis.model_validate(original_analysis)
 
     if analysis.schema_version != "1.2.0":
@@ -35,12 +36,20 @@ def run_what_if(original_analysis: dict, change: WhatIfChange) -> dict:
 
     original_graph = build_security_graph(analysis)
 
-    before_result = run_security_graph_detailed(original_graph)
+    reported_context = build_reported_context(external_context)
+
+    before_result = run_security_graph_detailed(
+        original_graph,
+        external_context=reported_context,
+    )
     before = build_security_report(before_result, original_graph)
 
     modified_graph = apply_what_if_change(original_graph, change)
 
-    after_result = run_security_graph_detailed(modified_graph)
+    after_result = run_security_graph_detailed(
+        modified_graph,
+        external_context=reported_context,
+    )
     after = build_security_report(after_result, modified_graph)
 
     before_paths = Counter(

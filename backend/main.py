@@ -212,7 +212,13 @@ def simulate_what_if(
         )
 
     try:
-        return run_what_if(analysis, change)
+        return run_what_if(
+            analysis,
+            change,
+            external_context=report.raw_report.get(
+                "original_external_context"
+            ),
+        )
     except ValueError:
         raise HTTPException(
             status_code=422,

@@ -224,3 +224,92 @@ def test_what_if_remove_relationship(client, what_if_report):
         assert (source, target) not in list(
             zip(nodes, nodes[1:])
         )
+
+
+def test_what_if_preserves_external_context(
+    client, what_if_report, monkeypatch
+):
+    import what_if_service
+
+    _, original_report = what_if_report
+    analysis = original_report["original_analysis"]
+
+    external_context = {
+        "impact": {
+            "confidentiality_impact": "HIGH",
+            "integrity_impact": "MODERATE",
+            "availability_impact": "LOW",
+        },
+        "exploitability": {
+            "validation_evidence": "STRONG_EXECUTION_EVIDENCE",
+        },
+        "exposure": {
+            "public_accessibility": "EXTERNALLY_ACCESSIBLE",
+        },
+    }
+
+    report = SecurityEngineAdapter()(
+        analysis,
+        external_context=external_context,
+    )
+
+    assert report["original_external_context"] == external_context
+
+    response = client.post("/reports", json=report)
+    assert response.status_code == 201, response.text
+
+    report_id = response.json()["report_id"]
+    url = f"/reports/{report_id}"
+
+    original = client.get(url).json()
+
+    captured_contexts = []
+    real_engine = what_if_service.run_security_graph_detailed
+
+    def capture_context(graph, external_context=None):
+        assert external_context is not None
+
+        captured_contexts.append(
+            external_context.model_dump(mode="json")
+        )
+
+        return real_engine(
+            graph,
+            external_context=external_context,
+        )
+
+    monkeypatch.setattr(
+        what_if_service,
+        "run_security_graph_detailed",
+        capture_context,
+    )
+
+    node_id = report["findings"][0]["attack_path"][0]
+
+    response = client.post(
+        f"{url}/what-if",
+        json=make_change(node_id),
+    )
+
+    assert response.status_code == 200, response.text
+
+    assert len(captured_contexts) == 2
+    assert captured_contexts[0] == captured_contexts[1]
+
+    for context in captured_contexts:
+        for section, fields in external_context.items():
+            for field, value in fields.items():
+                item = context[section][field]
+
+                assert item["value"] == value
+                assert item["status"] == "REPORTED"
+                assert item["provenance"] == "USER_ASSERTION"
+                assert item["evidence"] == []
+
+    result = response.json()
+
+    assert result["before"]["findings_count"] == report["findings_count"]
+
+    assert result["comparison"]["removed_paths"] > 0
+
+    assert client.get(url).json() == original

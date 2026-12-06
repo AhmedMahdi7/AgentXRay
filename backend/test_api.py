@@ -1247,7 +1247,7 @@ def test_concurrent_analysis_requests(client, sample_data):
     barrier = Barrier(3)
     release_event = Event()
 
-    def slow_analysis(source_code):
+    def slow_analysis(source_code, external_context=None):
         barrier.wait(timeout=10)
 
         if not release_event.wait(timeout=15):

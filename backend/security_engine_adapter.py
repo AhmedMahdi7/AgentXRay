@@ -1,7 +1,8 @@
+
 import sys
 from pathlib import Path
 
-from schemas import ReportSchema
+from schemas import ReportSchema, ExternalContextRequest
 
 
 ENGINE_ROOT = (
@@ -30,12 +31,13 @@ def build_reported_context(external_context):
     if external_context is None:
         return None
 
-    if hasattr(external_context, "model_dump"):
-        raw_context = external_context.model_dump(
-            exclude_none=True
-        )
-    else:
-        raw_context = external_context
+    validated_context = ExternalContextRequest.model_validate(
+        external_context
+    )
+
+    raw_context = validated_context.model_dump(
+        exclude_none=True
+    )
 
     def convert_section(section):
 
@@ -96,6 +98,16 @@ class SecurityEngineAdapter:
         report["original_analysis"] = analysis.model_dump(
             mode="json"
         )
+
+        if external_context is not None:
+            report["original_external_context"] = (
+                ExternalContextRequest.model_validate(
+                    external_context
+                ).model_dump(
+                    mode="json",
+                    exclude_none=True,
+                )
+            )
 
         return ReportSchema.model_validate(report).model_dump(
             mode="json"
