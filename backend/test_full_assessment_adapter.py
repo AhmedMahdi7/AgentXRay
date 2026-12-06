@@ -459,3 +459,59 @@ def test_incompatible_execution_outcome(
         match="Attack outcome is incompatible with execution status"
     ):
         adapter(engine_report)
+
+
+@pytest.mark.parametrize("status,outcome", [
+    ("COMPLETED", "EXPLOIT_CONFIRMED"),
+    ("FAILED", "INCONCLUSIVE"),
+    ("SKIPPED", "NOT_APPLICABLE"),
+])
+def test_container_metadata_integration(
+    engine_report, assessment_result, status, outcome
+):
+    original = deepcopy(engine_report)
+    dynamic = assessment_result["dynamic_validation"]
+
+    dynamic["execution"]["status"] = status
+    dynamic["attack"]["outcome"] = outcome
+
+    metadata = dynamic["metadata"]
+    metadata["compose_file"] = r"C:\AgentXRay\security-llm\compose.yaml"
+
+    if status == "COMPLETED":
+        metadata["container_environment"] = {
+            "container_id": "test-container-001",
+            "network_interfaces": ["lo"],
+            "non_loopback_ipv4_routes": [],
+            "external_egress_probe": "blocked_ENETUNREACH",
+            "cgroup_memory_max": "268435456",
+            "cgroup_cpu_max": "50000 100000",
+            "read_only_rootfs": True,
+            "isolation_summary": "verified_loopback_only_and_egress_blocked",
+        }
+    elif status == "FAILED":
+        metadata["container_environment"] = {
+            "status": "inspection_unavailable"
+        }
+
+    expected = deepcopy(dynamic)
+    expected["metadata"]["compose_file"] = "compose.yaml"
+
+    adapter = FullAssessmentAdapter(
+        Mock(return_value=assessment_result)
+    )
+
+    result = adapter(engine_report)
+
+    assert result["findings_count"] == original["findings_count"]
+    assert len(result["findings"]) == len(original["findings"])
+    assert engine_report == original
+
+    for before, after in zip(
+        original["findings"], result["findings"]
+    ):
+        assert after["dynamic_validation"] == expected
+
+        for key, value in before.items():
+            if key not in ("ai_explanation", "dynamic_validation"):
+                assert after[key] == value
