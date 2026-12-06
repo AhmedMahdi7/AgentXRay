@@ -21,7 +21,7 @@ except ImportError:
     llm_client = None
 
 SYNTHETIC_AGENT_ID = "AgentXRay-SyntheticTestAgent"
-EXPLAINER_MODEL = getattr(llm_client, "MODEL_NAME", None) or "gemini-2.5-flash"
+EXPLAINER_MODEL = "gemini-3.5-flash-lite"
 
 
 def _get_genai_client():
@@ -85,7 +85,7 @@ def _fallback_dynamic_validation(finding_id, finding_type, error_message):
 
 def _generate_security_explanation(system_prompt, user_prompt, max_retries=3):
     """
-    Call Gemini to generate a structured JSON security explanation with retry handling.
+    Call Gemini (`gemini-3.5-flash-lite`) to generate a structured JSON security explanation.
     """
     last_error = None
     for attempt in range(max_retries):
