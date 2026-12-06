@@ -168,3 +168,91 @@ def test_conflicting_impact_evidence_does_not_produce_risk_score():
         assert finding.risk_assessment.impact.score is None
         assert finding.risk_score is None
         assert finding.severity is None
+
+def test_external_reported_context_cannot_produce_risk_score():
+
+    from security_engine.models.models import (
+        AssessmentContextValue,
+        RiskAssessmentInput,
+        ImpactContext,
+        ExploitabilityContext,
+        ExposureContext,
+    )
+
+    def reported(value):
+        return AssessmentContextValue(
+            value=value,
+            status="REPORTED",
+            provenance="USER_ASSERTION",
+            evidence=[],
+        )
+
+    external_context = RiskAssessmentInput(
+        impact=ImpactContext(
+            confidentiality_impact=reported("HIGH"),
+            integrity_impact=reported("HIGH"),
+            availability_impact=reported("HIGH"),
+        ),
+        exploitability=ExploitabilityContext(
+            validation_evidence=reported(
+                "CONFIRMED_ARCHITECTURAL_PATH"
+            ),
+        ),
+        exposure=ExposureContext(
+            public_accessibility=reported("PUBLIC_UNRESTRICTED"),
+            entry_point_type=reported(
+                "MULTIPLE_UNTRUSTED_ENTRY_POINTS"
+            ),
+            network_restrictions=reported(
+                "NO_EFFECTIVE_RESTRICTIONS"
+            ),
+            trust_boundaries=reported(
+                "MULTIPLE_UNCONTROLLED_BOUNDARIES"
+            ),
+            access_controls=reported(
+                "NO_EFFECTIVE_ACCESS_CONTROLS"
+            ),
+        ),
+    )
+
+    data = json.loads(
+        (EXAMPLES / "prompt_injection_agent.json").read_text(
+            encoding="utf-8"
+        )
+    )
+
+    # Ensure the graph contains no pre-existing synthetic risk context.
+    for graph_object in (
+        data.get("nodes", []) + data.get("relationships", [])
+    ):
+        graph_object.get("attributes", {}).pop(
+            "risk_assessment",
+            None,
+        )
+
+    analysis = AgentAnalysis.model_validate(data)
+
+    result = run_security_engine_detailed(
+        analysis,
+        external_context=external_context,
+    )
+
+    assert result.findings
+
+    for finding in result.findings:
+        assessment = finding.risk_assessment
+
+        assert assessment is not None
+        assert assessment.status == "INSUFFICIENT_DATA"
+        assert set(assessment.missing_factors) == {
+            "impact",
+            "exploitability",
+            "exposure",
+        }
+
+        assert assessment.impact.score is None
+        assert assessment.exploitability.score is None
+        assert assessment.exposure.score is None
+
+        assert finding.risk_score is None
+        assert finding.severity is None
