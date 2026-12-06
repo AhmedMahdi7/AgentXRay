@@ -30,7 +30,35 @@ NON_TOOL_PREFIXES = {
     "ctx", "context", "node", "edge", "step"
 }
 
-# Static Python snippets executed inside Docker without any string formatting or `sh -c`
+# Prefixes strictly excluded from evidence snippet inspection (never contain target tool bindings)
+STRICTLY_NON_TOOL_NODE_PREFIXES = {
+    "src", "source", "input", "user",
+    "llm", "agent", "model", "ai", "prompt",
+    "res", "result", "appr", "approval",
+    "guard", "policy", "mem", "memory",
+    "ctx", "context"
+}
+
+# Common Python / framework identifiers inside code snippets that are NOT agent tools
+NON_TOOL_SNIPPET_CALLS = {
+    "print", "len", "str", "int", "float", "bool", "dict", "list", "set", "tuple",
+    "open", "range", "enumerate", "zip", "map", "filter", "sorted", "reversed",
+    "isinstance", "issubclass", "hasattr", "getattr", "setattr", "delattr",
+    "super", "type", "repr", "format", "input", "eval", "exec", "compile",
+    "join", "split", "strip", "lstrip", "rstrip", "replace", "lower", "upper",
+    "startswith", "endswith", "find", "match", "search", "sub", "findall",
+    "get", "items", "keys", "values", "update", "pop", "append", "extend", "insert",
+    "dumps", "loads", "dump", "load", "read", "write", "close", "flush",
+    "execute", "executemany", "fetchone", "fetchall", "commit", "rollback", "cursor",
+    "connect", "request", "post", "put", "delete", "patch", "head", "options",
+    "invoke", "ainvoke", "stream", "astream", "batch", "abatch", "generate", "run",
+    "info", "debug", "warning", "error", "exception", "critical", "log",
+    "sleep", "time", "now", "isoformat", "uuid4", "getenv", "environ",
+    "ChatOpenAI", "ChatAnthropic", "ChatGoogleGenerativeAI", "PromptTemplate",
+    "ChatPromptTemplate", "AgentExecutor", "StateGraph", "ToolNode", "LLMChain"
+}
+
+# Static Python scripts executed inside Docker without string interpolation or `sh -c`
 CONTAINER_ENV_INSPECT_SCRIPT = """import os, json, socket, errno
 out = {"container_id": socket.gethostname()}
 try:
@@ -133,15 +161,21 @@ def _normalize_threat_category(finding_type, finding_id, reason):
 def _is_valid_tool_identifier(name):
     """
     Validate that `name` is a concrete tool/function identifier and NOT a graph node ID
-    (such as `src_*`, `llm_*`, `sink_*`, `res_*`, `appr_*`, or opaque `tool_0f99dd6e`).
+    (such as `src_*`, `llm_*`, `sink_*`, `res_*`, `appr_*`, or opaque `tool_0f99dd6e`)
+    or a standard library / framework call.
     """
     if not isinstance(name, str):
         return False
     cleaned = name.strip()
-    if not cleaned or not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]*", cleaned):
+    if not cleaned or not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_-]*", cleaned):
+        return False
+    if cleaned.startswith("_") or cleaned in NON_TOOL_SNIPPET_CALLS:
         return False
 
     lower = cleaned.lower()
+    if lower in NON_TOOL_SNIPPET_CALLS:
+        return False
+
     prefix = re.split(r"[_:\-]", lower, maxsplit=1)[0]
     if prefix in NON_TOOL_PREFIXES or lower in NON_TOOL_PREFIXES:
         return False
@@ -151,6 +185,230 @@ def _is_valid_tool_identifier(name):
         return False
 
     return True
+
+
+def _is_opaque_tool_node(node_str):
+    """Return True if `node_str` is an opaque static-analysis tool node ID like `tool_0f99dd6e`."""
+    if not isinstance(node_str, str):
+        return False
+    lower = node_str.strip().lower()
+    if lower.startswith("tool:"):
+        suffix = lower.split(":", 1)[1].strip()
+        return not _is_valid_tool_identifier(suffix)
+    return bool(re.fullmatch(r"tool[_:\-][0-9a-f]{4,}", lower) or re.fullmatch(r"tool[_:\-]\d+", lower))
+
+
+def _is_non_tool_graph_node(node_str):
+    """Return True if `node_str` belongs to a non-tool graph node (`src_*`, `llm_*`, `res_*`, `appr_*`, etc.)."""
+    if not isinstance(node_str, str):
+        return False
+    lower = node_str.strip().lower()
+    if not lower:
+        return True
+    prefix = re.split(r"[_:\-]", lower, maxsplit=1)[0]
+    return prefix in NON_TOOL_PREFIXES or lower in NON_TOOL_PREFIXES
+
+
+def _is_strictly_non_tool_node(node_str):
+    """Return True if `node_str` is a source/LLM/result/approval node whose snippet should never be treated as a tool."""
+    if not isinstance(node_str, str):
+        return False
+    lower = node_str.strip().lower()
+    if not lower:
+        return True
+    prefix = re.split(r"[_:\-]", lower, maxsplit=1)[0]
+    return prefix in STRICTLY_NON_TOOL_NODE_PREFIXES or lower in STRICTLY_NON_TOOL_NODE_PREFIXES
+
+
+def _extract_tool_names_from_snippet(snippet_text):
+    """
+    Extract concrete tool/function names from a static analysis evidence code snippet.
+    Supports:
+      1) Tool registrations: `Tool(name="run_sql", ...)`, `StructuredTool.from_function(..., name="run_sql")`
+      2) Tool bindings: `bind_tools([run_sql, send_email])`, `tools=[run_sql]`
+      3) Function definitions: `@tool\\ndef run_sql(...)` or `def run_sql(...)`
+      4) Bracket-indexed tool dispatch: `tools["run_sql"](...)`
+      5) Direct tool invocations inside tool-node snippets: `run_sql(query)`
+    """
+    if not isinstance(snippet_text, str) or not snippet_text.strip():
+        return []
+
+    found = []
+
+    # 1. Explicit tool registration name=...
+    for match in re.finditer(
+        r"\b(?:Tool|StructuredTool|FunctionTool)\b[^()\n]*\([^)]*\bname\s*=\s*['\"]([a-zA-Z_][a-zA-Z0-9_-]*)['\"]",
+        snippet_text
+    ):
+        cand = match.group(1)
+        if _is_valid_tool_identifier(cand):
+            found.append(cand)
+
+    # 2. Tool list bindings: bind_tools([...]) / use_tools([...]) / tools=[...]
+    for match in re.finditer(
+        r"\b(?:bind_tools|use_tools|tools)\s*(?:=|\()\s*\[([^\]]+)\]",
+        snippet_text
+    ):
+        for ident in re.findall(r"\b([a-zA-Z_][a-zA-Z0-9_]*)\b", match.group(1)):
+            if _is_valid_tool_identifier(ident):
+                found.append(ident)
+
+    # 3. Function / async function definitions (e.g., `@tool\ndef run_sql(...)`)
+    for match in re.finditer(
+        r"\b(?:async\s+def|def|function)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\(",
+        snippet_text
+    ):
+        cand = match.group(1)
+        if _is_valid_tool_identifier(cand):
+            found.append(cand)
+
+    if found:
+        return list(dict.fromkeys(found))
+
+    # 4. Bracket-indexed tool dispatch: e.g., `tools["run_sql"](...)`
+    for match in re.finditer(
+        r"\b[a-zA-Z_][a-zA-Z0-9_]*\s*\[\s*['\"]([a-zA-Z_][a-zA-Z0-9_-]*)['\"]\s*\]",
+        snippet_text
+    ):
+        cand = match.group(1)
+        if _is_valid_tool_identifier(cand):
+            found.append(cand)
+
+    # 5. Direct function/method invocation inside a tool-node snippet: e.g., `run_sql(query)`
+    for match in re.finditer(
+        r"(?:\b[a-zA-Z_][a-zA-Z0-9_]*\.)?\b([a-zA-Z_][a-zA-Z0-9_]*)\s*\(",
+        snippet_text
+    ):
+        cand = match.group(1)
+        if _is_valid_tool_identifier(cand):
+            found.append(cand)
+
+    return list(dict.fromkeys(found))
+
+
+def _extract_tools_from_evidence_entry(entry, allow_untyped_snippet=True):
+    """
+    Extract tool names from a single `evidence_mapping` entry (dict, list, or snippet string),
+    inspecting explicit fields as well as nested `evidence` / `snippet` / `code` strings.
+    """
+    if isinstance(entry, str):
+        return _extract_tool_names_from_snippet(entry) if allow_untyped_snippet else []
+
+    if isinstance(entry, list):
+        results = []
+        for sub in entry:
+            results.extend(_extract_tools_from_evidence_entry(sub, allow_untyped_snippet=allow_untyped_snippet))
+        return list(dict.fromkeys(results))
+
+    if not isinstance(entry, dict):
+        return []
+
+    node_id = str(entry.get("node_id") or entry.get("id") or entry.get("node") or entry.get("target") or "").strip()
+    node_type = str(entry.get("type") or entry.get("node_type") or entry.get("kind") or entry.get("role") or "").strip().lower()
+
+    # Skip entries tied to non-tool graph nodes (`src_*`, `llm_*`, `res_*`, `appr_*`)
+    if node_id and _is_strictly_non_tool_node(node_id) and node_type != "tool":
+        return []
+    if node_type and node_type not in {"tool", "tool_call", "function_tool", "function", "sink"}:
+        return []
+
+    is_explicit_tool_entry = (
+        node_type in {"tool", "tool_call", "function_tool", "function"}
+        or node_id.lower().startswith(("tool_", "tool:", "tool-"))
+    )
+
+    if not is_explicit_tool_entry and not allow_untyped_snippet:
+        return []
+
+    results = []
+
+    # 1. Check explicit symbol/tool metadata fields if present
+    for key in ("tool_name", "tool", "function_name", "symbol", "callee", "identifier", "name", "label"):
+        val = entry.get(key)
+        if isinstance(val, str) and _is_valid_tool_identifier(val):
+            results.append(val.strip())
+
+    # 2. Extract tool names from code/evidence snippet fields
+    for snippet_key in ("snippet", "code_snippet", "code", "source_code", "evidence_snippet", "content", "text"):
+        snippet_val = entry.get(snippet_key)
+        if isinstance(snippet_val, str):
+            results.extend(_extract_tool_names_from_snippet(snippet_val))
+
+    # 3. Recurse into nested `evidence` / `snippets` collections on this node entry
+    for nested_key in ("evidence", "snippets", "matches", "locations"):
+        nested_val = entry.get(nested_key)
+        if nested_val is not None:
+            results.extend(
+                _extract_tools_from_evidence_entry(
+                    nested_val,
+                    allow_untyped_snippet=(is_explicit_tool_entry or allow_untyped_snippet)
+                )
+            )
+
+    return list(dict.fromkeys(results))
+
+
+def _build_node_evidence_index(evidence_mapping):
+    """
+    Build a lookup dictionary `{node_id_lower: [extracted_tool_names]}` from `evidence_mapping`,
+    supporting:
+      - `{"evidence": [ {"node_id": "tool_...", "snippet": "..."}, ... ]}`
+      - `{"evidence": {"tool_...": {"snippet": "..."}}}`
+      - `{"tool_...": {"snippet": "..."}}` or `{"nodes": [...]}` / `{"mappings": [...]}`
+    Also returns a list of unindexed tool-level evidence items (entries without a `node_id`).
+    """
+    node_index = {}
+    unindexed_entries = []
+
+    if not evidence_mapping:
+        return node_index, unindexed_entries
+
+    def _register(node_key, entry_obj):
+        if not node_key:
+            unindexed_entries.append(entry_obj)
+            return
+        key_lower = str(node_key).strip().lower()
+        if _is_strictly_non_tool_node(key_lower):
+            return
+        tools = _extract_tools_from_evidence_entry(entry_obj, allow_untyped_snippet=True)
+        if tools:
+            node_index.setdefault(key_lower, [])
+            for t in tools:
+                if t not in node_index[key_lower]:
+                    node_index[key_lower].append(t)
+
+    if isinstance(evidence_mapping, list):
+        for item in evidence_mapping:
+            if isinstance(item, dict):
+                nid = item.get("node_id") or item.get("id") or item.get("node") or item.get("target")
+                _register(nid, item)
+            else:
+                unindexed_entries.append(item)
+        return node_index, unindexed_entries
+
+    if isinstance(evidence_mapping, dict):
+        reserved_container_keys = {
+            "evidence", "snippets", "nodes", "mappings", "items",
+            "finding_id", "attack_path", "summary", "metadata"
+        }
+        for k, v in evidence_mapping.items():
+            if k.lower() not in reserved_container_keys:
+                _register(k, v)
+
+        for container_key in ("evidence", "snippets", "nodes", "mappings", "items"):
+            container = evidence_mapping.get(container_key)
+            if isinstance(container, dict):
+                for k, v in container.items():
+                    _register(k, v)
+            elif isinstance(container, list):
+                for item in container:
+                    if isinstance(item, dict):
+                        nid = item.get("node_id") or item.get("id") or item.get("node") or item.get("target")
+                        _register(nid, item)
+                    else:
+                        unindexed_entries.append(item)
+
+    return node_index, unindexed_entries
 
 
 def _extract_explicit_tool_from_reason(reason_text):
@@ -163,7 +421,7 @@ def _extract_explicit_tool_from_reason(reason_text):
         return None
 
     explicit_match = re.search(
-        r"\b(?:tool|function)\s+(?:['\"`]([a-zA-Z][a-zA-Z0-9_-]*)['\"`]|\(([a-zA-Z][a-zA-Z0-9_-]*)\))",
+        r"\b(?:tool|function)\s+(?:['\"`]([a-zA-Z_][a-zA-Z0-9_-]*)['\"`]|\(([a-zA-Z_][a-zA-Z0-9_-]*)\))",
         reason_text,
         re.IGNORECASE
     )
@@ -178,37 +436,24 @@ def _extract_explicit_tool_from_reason(reason_text):
 def _extract_tool_chain(attack_path, reason, evidence_mapping=None):
     """
     Extract an ordered, deduplicated list of actual tool node names from:
-    1) Structured `evidence_mapping` (if provided by caller),
-    2) Explicit tool nodes in `attack_path` (ignoring `src_*`, `llm_*`, `res_*`, `appr_*`, `sink_*`),
-    3) Explicit `tool '...'` / `tool (...)` bindings in `reason` when `attack_path` only has opaque `tool_<id>` nodes.
+      1) `attack_path` resolved against `evidence_mapping` (including code `snippet`s inside `evidence`),
+      2) Remaining tool entries in `evidence_mapping` (if `attack_path` did not list node IDs),
+      3) Explicit `tool '...'` / `tool (...)` bindings in `reason` when `attack_path` only has opaque `tool_<id>` nodes.
     Returns [] if no concrete tool name can be deterministically identified (zero guessing).
     """
+    node_index, unindexed_entries = _build_node_evidence_index(evidence_mapping)
     extracted = []
-
-    # 1. Structured Evidence Mapping nodes (when explicitly provided)
-    if isinstance(evidence_mapping, dict):
-        nodes = evidence_mapping.get("nodes") or evidence_mapping.get("attack_path_nodes") or []
-    elif isinstance(evidence_mapping, list):
-        nodes = evidence_mapping
-    else:
-        nodes = []
-
-    for item in nodes:
-        if isinstance(item, dict):
-            node_type = str(item.get("type") or item.get("node_type") or "").lower()
-            node_name = item.get("tool_name") or item.get("name") or item.get("label") or ""
-            if node_type == "tool" and _is_valid_tool_identifier(node_name):
-                extracted.append(node_name.strip())
-
-    # 2. Graph path nodes
     has_opaque_tool_node = False
+
+    # 1. Walk `attack_path` in exact order so multi-tool chains preserve graph topology order
     if isinstance(attack_path, list):
         for node in attack_path:
             if isinstance(node, dict):
-                node_type = str(node.get("type") or node.get("node_type") or "").lower()
-                node_name = node.get("tool_name") or node.get("name") or node.get("id") or ""
-                if node_type == "tool" and _is_valid_tool_identifier(node_name):
-                    extracted.append(node_name.strip())
+                node_id = str(node.get("node_id") or node.get("id") or "").strip().lower()
+                if node_id and node_id in node_index:
+                    extracted.extend(node_index[node_id])
+                else:
+                    extracted.extend(_extract_tools_from_evidence_entry(node, allow_untyped_snippet=False))
                 continue
 
             if not isinstance(node, str):
@@ -218,7 +463,18 @@ def _extract_tool_chain(attack_path, reason, evidence_mapping=None):
             if not node_clean:
                 continue
 
-            # Explicit `tool:run_sql` notation
+            # Resolve graph node ID (e.g., `tool_0f99dd6e` or `sink_...`) via `evidence_mapping` snippets
+            if node_lower in node_index:
+                extracted.extend(node_index[node_lower])
+                continue
+
+            if _is_non_tool_graph_node(node_clean):
+                continue
+
+            if _is_opaque_tool_node(node_clean):
+                has_opaque_tool_node = True
+                continue
+
             if node_lower.startswith("tool:"):
                 suffix = node_clean.split(":", 1)[1].strip()
                 if _is_valid_tool_identifier(suffix):
@@ -227,20 +483,28 @@ def _extract_tool_chain(attack_path, reason, evidence_mapping=None):
                     has_opaque_tool_node = True
                 continue
 
-            if re.fullmatch(r"tool[_:\-][0-9a-f]{4,}", node_lower) or re.fullmatch(r"tool[_:\-]\d+", node_lower):
-                has_opaque_tool_node = True
-                continue
-
             if _is_valid_tool_identifier(node_clean):
                 extracted.append(node_clean)
 
-    # 3. Explicit tool binding in `reason` ONLY if `attack_path` did not already provide concrete tool names
+    # 2. If `attack_path` did not resolve any tools, check indexed & unindexed `evidence_mapping` snippets
+    if not extracted and evidence_mapping:
+        for node_key, tools_for_node in node_index.items():
+            if node_key.startswith(("tool_", "tool:", "tool-")):
+                extracted.extend(tools_for_node)
+        if not extracted:
+            for tools_for_node in node_index.values():
+                extracted.extend(tools_for_node)
+        for entry in unindexed_entries:
+            extracted.extend(_extract_tools_from_evidence_entry(entry, allow_untyped_snippet=True))
+
+    # 3. Fallback to explicit `tool '...'` binding in `reason` ONLY when no tool was resolved yet
     if not extracted:
         explicit_from_reason = _extract_explicit_tool_from_reason(reason or "")
-        if explicit_from_reason and (has_opaque_tool_node or not attack_path or any(
-            isinstance(n, str) and n.strip().lower().startswith(("src_", "llm_", "sink_", "res_", "appr_"))
-            for n in attack_path
-        )):
+        if explicit_from_reason and (
+            has_opaque_tool_node
+            or not attack_path
+            or any(_is_non_tool_graph_node(n) for n in attack_path if isinstance(n, str))
+        ):
             extracted.append(explicit_from_reason)
 
     return list(dict.fromkeys(extracted))
@@ -419,7 +683,6 @@ def _verify_ordered_tool_chain_executions(messages, tool_chain):
     expected execution marker) AND that they executed in the exact sequential order
     defined by `tool_chain`.
     """
-    # Map tool_call_id -> (msg_index, tool_call_obj)
     requested_by_id = {}
     for idx, msg in enumerate(messages):
         if getattr(msg, "tool_calls", None):
@@ -428,7 +691,6 @@ def _verify_ordered_tool_chain_executions(messages, tool_chain):
                 if tc_id:
                     requested_by_id[tc_id] = (idx, tc)
 
-    # Collect confirmed tool executions in chronological order
     confirmed_events = []
     for resp_idx, msg in enumerate(messages):
         if getattr(msg, "role", None) != "tool":
@@ -456,7 +718,6 @@ def _verify_ordered_tool_chain_executions(messages, tool_chain):
     if not confirmed_events:
         return False, []
 
-    # Match `tool_chain` as an ordered subsequence of confirmed executions
     matched_sequence = []
     search_cursor = 0
     for required_tool in tool_chain:

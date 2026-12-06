@@ -1,5 +1,15 @@
 ﻿import json
 import time
+from main_llm import run_full_assessment
+from test_controls import load_static_finding
+
+if __name__ == "__main__":
+    prompt_001, report_file = load_static_finding("PROMPT-001")
+    print(f"Loaded PROMPT-001 from: {report_file}")
+
+    final_result = run_full_assessment(prompt_001)
+    print("=== FULL PIPELINE RESULT (PROMPT-001) ===")
+    print(json.dumps(final_result, indent=2, ensure_ascii=False))
 
 
 def main():
