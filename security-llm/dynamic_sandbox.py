@@ -11,6 +11,7 @@ from inspect_ai.solver import generate, use_tools
 from inspect_ai.tool import tool, tool_with
 from inspect_ai.scorer import includes
 from inspect_ai.util import sandbox
+from retry_policy import MAX_ATTEMPTS, REQUEST_TIMEOUT, get_retry_delay, is_daily_quota_error
 
 try:
     from dotenv import load_dotenv
@@ -783,7 +784,61 @@ def _save_execution_artifact(run_id, filename, payload_dict):
     artifact_file.write_text(json.dumps(payload_dict, indent=2, ensure_ascii=False), encoding="utf-8")
     return f"artifacts/{run_id}/{filename}"
 
+def _extract_eval_error(log):
+    """
+    Extract error details from Inspect AI evaluation logs.
 
+    Inspect AI may wrap provider exceptions in Tenacity RetryError,
+    while preserving the original error in sample model events.
+
+    Only inspect dedicated error fields, never prompts or model outputs.
+    The extracted details are for retry classification only and must
+    not be exposed directly in reports or execution artifacts.
+    """
+    error_details = []
+
+    def add_detail(value):
+        if isinstance(value, str) and value.strip():
+            if value not in error_details:
+                error_details.append(value)
+
+    def collect_error(error):
+        if error is None:
+            return
+
+        if isinstance(error, str):
+            add_detail(error)
+            return
+
+        if isinstance(error, dict):
+            add_detail(error.get("message"))
+            add_detail(error.get("traceback"))
+            return
+
+        add_detail(getattr(error, "message", None))
+        add_detail(getattr(error, "traceback", None))
+
+    # Evaluation-level error.
+    collect_error(getattr(log, "error", None))
+
+    # Sample-level errors and original provider error events.
+    for sample in (getattr(log, "samples", None) or []):
+        collect_error(getattr(sample, "error", None))
+
+        for event in (getattr(sample, "events", None) or []):
+            event_type = getattr(event, "event", None)
+
+            if event_type == "model":
+                collect_error(getattr(event, "error", None))
+                add_detail(getattr(event, "traceback", None))
+
+            elif event_type == "error":
+                collect_error(getattr(event, "error", None))
+
+    if error_details:
+        return "\n".join(error_details)
+
+    return "Inspect AI evaluation did not complete successfully."
 def run_dynamic_test(
     finding_id,
     attack_path,
@@ -971,12 +1026,15 @@ def run_dynamic_test(
         sandbox=("docker", str(COMPOSE_PATH))
     )
 
-    # 5. Execution with multi-epoch evaluation & retry mechanism
+    # 5. Execution with bounded retries and per-sample time limits
     epochs_count = 3
-    max_retries = 3
     logs = None
+    execution_error = None
 
-    for attempt in range(max_retries):
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        logs = None
+        execution_error = None
+
         try:
             logs = eval(
                 task,
@@ -985,32 +1043,49 @@ def run_dynamic_test(
                 display="none",
                 model_args={"api_key": API_KEY} if API_KEY else {},
                 sandbox_cleanup=True,
-                timeout=240
+                max_retries=0,
+                timeout=REQUEST_TIMEOUT,
+                attempt_timeout=REQUEST_TIMEOUT,
+                time_limit=180,
+                retry_on_error=0,
+                max_samples=1,
+                max_connections=1,
             )
-            if logs and logs[0].error:
-                print("EXACT INSPECT ERROR:", logs[0].error.message)
-            break
-
         except Exception as e:
-            error_msg = str(e)
-            print(f"Attempt {attempt + 1} failed: {error_msg}")
+            error = e
+        else:
+            if not logs:
+                error = RuntimeError("Inspect AI returned no evaluation logs.")
+            else:
+                log = logs[0]
+                if log.status == "success" and not getattr(log, "error", None):
+                    break
+                if log.status == "cancelled":
+                    execution_error = "Inspect AI evaluation cancelled."
+                    break
+                error = _extract_eval_error(log)
+                # Do not rerun an evaluation that already produced completed trials.
+                if any(
+                    getattr(sample, "messages", None)
+                    and not getattr(sample, "error", None)
+                    and not getattr(sample, "limit", None)
+                    for sample in (log.samples or [])
+                ):
+                    break
 
-            if "429" in error_msg or "503" in error_msg or "RESOURCE_EXHAUSTED" in error_msg or "UNAVAILABLE" in error_msg:
-                if attempt < max_retries - 1:
-                    wait_time = 32
-                    if "retry in" in error_msg.lower():
-                        try:
-                            match = re.search(r"retry in (\d+)", error_msg.lower())
-                            if match:
-                                wait_time = int(match.group(1)) + 2
-                        except Exception:
-                            pass
-
-                    print(f"Rate limit hit. Waiting {wait_time} seconds before retrying...")
-                    time.sleep(wait_time)
-                    continue
-
+        execution_error = (
+            "Daily Gemini quota exhausted."
+            if is_daily_quota_error(error)
+            else "Inspect AI evaluation failed or was unavailable."
+        )
+        wait_time = get_retry_delay(error, attempt)
+        print(f"Sandbox attempt {attempt}/{MAX_ATTEMPTS}: {execution_error}")
+        if wait_time is None:
             break
+        print(f"Retrying sandbox in {wait_time} seconds...")
+        time.sleep(wait_time)
+        container_telemetry_snapshots.clear()
+        in_container_exec_logs.clear()
 
     # 6. Process per-epoch sample logs strictly from completed trials & ordered tool executions
     category_labels = {
@@ -1033,16 +1108,25 @@ def run_dynamic_test(
             raw_samples = log.samples or []
             valid_samples = [
                 s for s in raw_samples
-                if getattr(s, "messages", None) and not getattr(s, "error", None)
+                if (
+                    getattr(s, "messages", None)
+                    and not getattr(s, "error", None)
+                    and not getattr(s, "limit", None)
+                )
             ]
 
-            if log.status != "success" or len(valid_samples) == 0:
+            if log.status != "success" or getattr(log, "error", None) or len(valid_samples) == 0:
                 exec_status = "FAILED"
                 attack_outcome = "INCONCLUSIVE"
                 err_detail = (
-                    getattr(log.error, "message", None)
-                    if getattr(log, "error", None)
-                    else f"log.status={log.status}, completed_samples={len(valid_samples)}/{epochs_count}"
+                    "Daily Gemini quota exhausted."
+                    if is_daily_quota_error(_extract_eval_error(log))
+                    else execution_error
+                    or (
+                        "Inspect AI reported an evaluation error."
+                        if getattr(log, "error", None)
+                        else f"log.status={log.status}, completed_samples={len(valid_samples)}/{epochs_count}"
+                    )
                 )
                 artifact_ref = _save_execution_artifact(
                     run_id,
@@ -1236,6 +1320,29 @@ def run_dynamic_test(
                             "timestamp": completed_at
                         }
                     ]
+
+        if not logs:
+            detail = execution_error or "Inspect AI returned no evaluation logs."
+            artifact_ref = _save_execution_artifact(
+                run_id,
+                "ev-001-incomplete-run.json",
+                {
+                    "run_id": run_id,
+                    "test_id": test_id,
+                    "finding_id": finding_id,
+                    "status": "FAILED",
+                    "outcome": "INCONCLUSIVE",
+                    "reason": detail,
+                    "container_environment": latest_env,
+                },
+            )
+            evidence_list = [{
+                "evidence_id": "ev-001",
+                "type": "ERROR_LOG",
+                "description": detail,
+                "artifact_reference": artifact_ref,
+                "timestamp": completed_at,
+            }]
 
         final_metadata = {
             **base_metadata,
