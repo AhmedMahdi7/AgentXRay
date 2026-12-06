@@ -2,17 +2,48 @@ import os
 import json
 import uuid
 import time
+from pathlib import Path
 from datetime import datetime, timezone
 from google import genai
 from google.genai import types
 from prompt_builder import build_prompt
 from dynamic_sandbox import run_dynamic_test
 
-API_KEY = os.environ.get("GEMINI_API_KEY", "") or os.environ.get("GOOGLE_API_KEY", "")
-SYNTHETIC_AGENT_ID = "AgentXRay-SyntheticTestAgent"
-EXPLAINER_MODEL = "gemini-2.5-flash"
+try:
+    from dotenv import load_dotenv
+    load_dotenv(Path(__file__).resolve().parent / ".env")
+except ImportError:
+    pass
 
-client = genai.Client(api_key=API_KEY) if API_KEY else genai.Client()
+try:
+    import llm_client
+except ImportError:
+    llm_client = None
+
+SYNTHETIC_AGENT_ID = "AgentXRay-SyntheticTestAgent"
+EXPLAINER_MODEL = getattr(llm_client, "MODEL_NAME", None) or "gemini-2.5-flash"
+
+
+def _get_genai_client():
+    """Reuse initialized client from `llm_client.py` (which loads `security-llm/.env`)."""
+    if llm_client is not None:
+        existing_client = getattr(llm_client, "client", None)
+        if existing_client is not None:
+            return existing_client
+        get_client_fn = getattr(llm_client, "get_client", None)
+        if callable(get_client_fn):
+            return get_client_fn()
+
+    api_key = (
+        getattr(llm_client, "API_KEY", None)
+        or getattr(llm_client, "GEMINI_API_KEY", None)
+        or os.environ.get("GEMINI_API_KEY", "")
+        or os.environ.get("GOOGLE_API_KEY", "")
+    )
+    return genai.Client(api_key=api_key) if api_key else genai.Client()
+
+
+client = _get_genai_client()
 
 
 def _fallback_dynamic_validation(finding_id, finding_type, error_message):
@@ -93,7 +124,7 @@ def run_full_assessment(finding_json):
     Execute the full AgentXRay security assessment pipeline for a single finding:
       1. Run isolated Docker dynamic validation (passing `evidence_mapping` and `attack_path`).
       2. Build an evidence-grounded prompt (OWASP Top 10 for LLM 2026 + NIST AI RMF).
-      3. Generate structured explanation while preserving static `severity` and `risk_score`.
+      3. Generate structured `ai_explanation` while preserving static `severity` and `risk_score`.
     """
     finding_id = finding_json.get("finding_id", "UNKNOWN")
     finding_type = finding_json.get("type")
@@ -120,19 +151,32 @@ def run_full_assessment(finding_json):
     # 2. Build prompt grounded in static finding + empirical sandbox evidence
     system_prompt, user_prompt = build_prompt(finding_json, dynamic_validation)
 
-    # 3. Generate structured JSON security explanation
+    # 3. Generate structured JSON security explanation nested under `ai_explanation`
     try:
         explanation_json = _generate_security_explanation(system_prompt, user_prompt)
     except Exception as e:
         print(f"Explanation generation error for {finding_id}: {e}")
         explanation_json = {
-            "explanation": f"Static finding {finding_id} ({finding_type}) detected along path {' -> '.join(attack_path)}. Automated LLM explanation failed: {e}",
+            "explanation": (
+                f"Static finding {finding_id} ({finding_type}) detected along path "
+                f"{' -> '.join(attack_path)}. Automated LLM explanation failed: {e}"
+            ),
             "attack_scenario": reason,
-            "mitigation": "Apply strict input validation, least-privilege tool scoping, and human-in-the-loop approval aligned with NIST AI RMF Manage controls.",
+            "mitigation": (
+                "Apply strict input validation, least-privilege tool scoping, and "
+                "human-in-the-loop approval aligned with NIST AI RMF Manage controls."
+            ),
             "owasp_mapping": "LLM03:2026 Excessive Agency"
         }
 
-    # 4. Assemble final finding assessment without altering static severity or risk_score
+    ai_explanation = {
+        "explanation": explanation_json.get("explanation", ""),
+        "attack_scenario": explanation_json.get("attack_scenario", ""),
+        "mitigation": explanation_json.get("mitigation", ""),
+        "owasp_mapping": explanation_json.get("owasp_mapping", "")
+    }
+
+    # 4. Assemble final finding assessment matching backend schema (`ai_explanation` + `dynamic_validation`)
     return {
         "finding_id": finding_id,
         "type": finding_type,
@@ -140,10 +184,7 @@ def run_full_assessment(finding_json):
         "risk_score": risk_score,
         "attack_path": attack_path,
         "evidence_mapping": evidence_mapping,
-        "explanation": explanation_json.get("explanation", ""),
-        "attack_scenario": explanation_json.get("attack_scenario", ""),
-        "mitigation": explanation_json.get("mitigation", ""),
-        "owasp_mapping": explanation_json.get("owasp_mapping", ""),
+        "ai_explanation": ai_explanation,
         "dynamic_validation": dynamic_validation
     }
 
@@ -166,24 +207,3 @@ def run_batch_assessment(report_or_findings):
         raise ValueError("Expected a list of findings or a report dictionary.")
 
     return [run_full_assessment(item) for item in findings if isinstance(item, dict)]
-
-
-if __name__ == "__main__":
-    sample_finding = {
-        "finding_id": "SAMPLE-001",
-        "type": "T-04",
-        "severity": "HIGH",
-        "risk_score": 82,
-        "attack_path": ["src_85879084", "llm_c4a72dc6", "tool_0f99dd6e", "sink_ec105a6b"],
-        "reason": "Untrusted input flows through the LLM into an unparameterized SQL execution tool.",
-        "evidence_mapping": {
-            "evidence": [
-                {
-                    "node_id": "tool_0f99dd6e",
-                    "snippet": "@tool\ndef run_sql(query: str):\n    return db.execute(query)"
-                }
-            ]
-        }
-    }
-    result = run_full_assessment(sample_finding)
-    print(json.dumps(result, indent=2, ensure_ascii=False))
