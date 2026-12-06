@@ -13,84 +13,13 @@ IMPACT_SCORE_MAPPING = {
 
 
 def assess_impact(context: ImpactContext) -> RiskFactorAssessment:
-    """
-    Assess impact using a CIA high-water-mark approach
-    inspired by NIST FIPS 199.
-
-    Project-defined numeric mapping:
-    LOW = 1, MODERATE = 3, HIGH = 5.
-    """
-
-    cia_factors = {
-        "Confidentiality": context.confidentiality_impact,
-        "Integrity": context.integrity_impact,
-        "Availability": context.availability_impact,
-    }
-
-    scores = []
-    evidence = []
-    details = []
-
-    for factor_name, factor in cia_factors.items():
-        value = factor.value
-        status = factor.status
-
-        if status == "UNKNOWN" or value is None:
-            return RiskFactorAssessment(
-                score=None,
-                level=None,
-                rationale=(
-                    f"Impact assessment is incomplete: "
-                    f"{factor_name} impact is unknown."
-                ),
-                evidence=[],
-            )
-
-        normalized_value = str(value).strip().upper()
-
-        if normalized_value not in IMPACT_SCORE_MAPPING:
-            return RiskFactorAssessment(
-                score=None,
-                level=None,
-                rationale=(
-                    f"Impact assessment is incomplete: "
-                    f"unsupported {factor_name} value "
-                    f"'{value}'. Expected LOW, MODERATE, or HIGH."
-                ),
-                evidence=[],
-            )
-
-        score = IMPACT_SCORE_MAPPING[normalized_value]
-        scores.append(score)
-
-        details.append(
-            f"{factor_name}={normalized_value} "
-            f"(evidence status: {status})"
-        )
-
-        evidence.extend(factor.evidence)
-
-    impact_score = max(scores)
-
-    score_to_level = {
-        1: "LOW",
-        3: "MODERATE",
-        5: "HIGH",
-    }
-
-    impact_level = score_to_level[impact_score]
-
-    return RiskFactorAssessment(
-        score=impact_score,
-        level=impact_level,
-        rationale=(
-            "CIA high-water-mark assessment: "
-            + ", ".join(details)
-            + f". Overall impact is {impact_level}, "
-            "based on the highest CIA impact."
-        ),
-        evidence=evidence,
+    """Delegate to the canonical evidence-based impact assessor."""
+    from security_engine.risk.risk_assessor import (
+        assess_impact as assess_canonical_impact,
     )
+
+    return assess_canonical_impact(context)
+
 
 EXPLOITABILITY_LEVELS = {
     "NO_VERIFIABLE_PATH": 1,

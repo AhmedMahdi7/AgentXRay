@@ -104,3 +104,31 @@ def test_impact_rejects_missing_evidence():
 
     assert result.score is None
     assert result.level is None
+
+
+def test_compatibility_impact_requires_confirmed_evidence():
+    from security_engine.models import ImpactContext
+    from security_engine.risk.risk_assessor_exposure import assess_impact
+    from security_engine.risk.risk_assessor import (
+        assess_impact as canonical_assess_impact,
+    )
+
+    for status in ("REPORTED", "INFERRED", "CONFIRMED"):
+        factor = {
+            "value": "HIGH",
+            "status": status,
+            "provenance": "USER_ASSERTION",
+            "evidence": [],
+        }
+
+        context = ImpactContext(
+            confidentiality_impact=factor,
+            integrity_impact=factor,
+            availability_impact=factor,
+        )
+
+        result = assess_impact(context)
+
+        assert result.score is None
+        assert result.level is None
+        assert result == canonical_assess_impact(context)
