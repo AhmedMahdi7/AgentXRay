@@ -1,4 +1,4 @@
-import pytest
+﻿import pytest
 
 from security_engine.models.models import (
     AssessmentContextValue,
@@ -30,6 +30,15 @@ def inferred(value):
         evidence=[
             {"source": "static.py", "line": 20}
         ],
+    )
+
+
+def reported(value):
+    return AssessmentContextValue(
+        value=value,
+        status="REPORTED",
+        provenance="USER_ASSERTION",
+        evidence=[],
     )
 
 
@@ -300,3 +309,98 @@ def test_rejects_invalid_external_context():
             RiskAssessmentInput(),
             {},
         )
+
+
+def test_reported_value_alone_remains_reported():
+
+    external_context = RiskAssessmentInput(
+        impact=ImpactContext(
+            confidentiality_impact=reported("HIGH")
+        )
+    )
+
+    result = assemble_risk_assessment_input(
+        RiskAssessmentInput(),
+        external_context,
+    )
+
+    value = result.impact.confidentiality_impact
+
+    assert value.value == "HIGH"
+    assert value.status == "REPORTED"
+    assert value.provenance == "USER_ASSERTION"
+    assert value.evidence == []
+
+
+def test_confirmed_graph_value_is_not_overridden_by_reported_value():
+
+    graph_context = RiskAssessmentInput(
+        impact=ImpactContext(
+            confidentiality_impact=confirmed(
+                "HIGH",
+                "GRAPH_EVIDENCE",
+            )
+        )
+    )
+
+    external_context = RiskAssessmentInput(
+        impact=ImpactContext(
+            confidentiality_impact=reported("LOW")
+        )
+    )
+
+    result = assemble_risk_assessment_input(
+        graph_context,
+        external_context,
+    )
+
+    value = result.impact.confidentiality_impact
+
+    assert value.value == "HIGH"
+    assert value.status == "CONFIRMED"
+    assert value.provenance == "GRAPH_EVIDENCE"
+
+
+def test_reported_value_fills_unknown_without_becoming_confirmed():
+
+    external_context = RiskAssessmentInput(
+        impact=ImpactContext(
+            confidentiality_impact=reported("HIGH")
+        )
+    )
+
+    result = assemble_risk_assessment_input(
+        RiskAssessmentInput(),
+        external_context,
+    )
+
+    value = result.impact.confidentiality_impact
+
+    assert value.value == "HIGH"
+    assert value.status == "REPORTED"
+    assert value.status != "CONFIRMED"
+
+
+def test_conflicting_reported_values_become_unknown():
+
+    graph_context = RiskAssessmentInput(
+        impact=ImpactContext(
+            confidentiality_impact=reported("HIGH")
+        )
+    )
+
+    external_context = RiskAssessmentInput(
+        impact=ImpactContext(
+            confidentiality_impact=reported("LOW")
+        )
+    )
+
+    result = assemble_risk_assessment_input(
+        graph_context,
+        external_context,
+    )
+
+    value = result.impact.confidentiality_impact
+
+    assert value.value is None
+    assert value.status == "UNKNOWN"

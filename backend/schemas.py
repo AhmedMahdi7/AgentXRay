@@ -22,6 +22,113 @@ AttackPathItem = Annotated[
     Field(max_length=2_000)
 ]
 
+# Client-provided External Risk Context
+# All values are untrusted reports until manually reviewed.
+
+ImpactContextRequest = Literal["LOW", "MODERATE", "HIGH"]
+
+ExploitabilityContextRequest = Literal[
+    "NO_VERIFIABLE_PATH",
+    "LIMITED_INDICATORS",
+    "CONFIRMED_ARCHITECTURAL_PATH",
+    "STRONG_EXECUTION_EVIDENCE",
+]
+
+PublicAccessibilityRequest = Literal[
+    "ISOLATED",
+    "INTERNAL_ONLY",
+    "AUTHENTICATED_EXTERNAL",
+    "EXTERNALLY_ACCESSIBLE",
+    "PUBLIC_UNRESTRICTED",
+]
+
+EntryPointTypeRequest = Literal[
+    "NO_EXTERNAL_ENTRY",
+    "INTERNAL_INTERFACE",
+    "AUTHENTICATED_USER_INTERFACE",
+    "EXTERNAL_API_OR_WEBHOOK",
+    "MULTIPLE_UNTRUSTED_ENTRY_POINTS",
+]
+
+NetworkRestrictionsRequest = Literal[
+    "STRONG_ISOLATION",
+    "RESTRICTED",
+    "PARTIAL_RESTRICTIONS",
+    "WEAK_RESTRICTIONS",
+    "NO_EFFECTIVE_RESTRICTIONS",
+]
+
+TrustBoundariesRequest = Literal[
+    "SINGLE_TRUST_DOMAIN",
+    "CONTROLLED_INTERNAL_BOUNDARIES",
+    "MULTIPLE_DEFINED_BOUNDARIES",
+    "EXTERNAL_UNTRUSTED_INTEGRATION",
+    "MULTIPLE_UNCONTROLLED_BOUNDARIES",
+]
+
+AccessControlsRequest = Literal[
+    "STRONG_LEAST_PRIVILEGE",
+    "EFFECTIVE_AUTHENTICATION_AND_AUTHORIZATION",
+    "PARTIAL_ACCESS_CONTROLS",
+    "WEAK_ACCESS_CONTROLS",
+    "NO_EFFECTIVE_ACCESS_CONTROLS",
+]
+
+
+class ExternalImpactRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    confidentiality_impact: ImpactContextRequest | None = None
+    integrity_impact: ImpactContextRequest | None = None
+    availability_impact: ImpactContextRequest | None = None
+
+
+class ExternalExploitabilityRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    validation_evidence: ExploitabilityContextRequest | None = None
+
+
+class ExternalExposureRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    public_accessibility: PublicAccessibilityRequest | None = None
+    entry_point_type: EntryPointTypeRequest | None = None
+    network_restrictions: NetworkRestrictionsRequest | None = None
+    trust_boundaries: TrustBoundariesRequest | None = None
+    access_controls: AccessControlsRequest | None = None
+
+
+class ExternalContextRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    impact: ExternalImpactRequest | None = None
+    exploitability: ExternalExploitabilityRequest | None = None
+    exposure: ExternalExposureRequest | None = None
+
+    @model_validator(mode="after")
+    def validate_external_context(self):
+        sections = (
+            self.impact,
+            self.exploitability,
+            self.exposure,
+        )
+
+        has_values = any(
+            section is not None
+            and any(
+                value is not None
+                for value in section.model_dump().values()
+            )
+            for section in sections
+        )
+
+        if not has_values:
+            raise ValueError(
+                "External context must contain at least one value"
+            )
+
+        return self
 
 class FindingSchema(BaseModel):
     model_config = ConfigDict(extra="allow", strict=True)
@@ -104,6 +211,7 @@ class AnalysisRequest(BaseModel):
         min_length=1,
         max_length=100_000
     )
+    external_context: ExternalContextRequest | None = None
 
     @model_validator(mode="after")
     def validate_source_code(self):

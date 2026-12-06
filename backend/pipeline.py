@@ -1,4 +1,4 @@
-from typing import Callable, Any
+from typing import Callable
 
 from schemas import ReportSchema
 
@@ -21,7 +21,11 @@ class AnalysisPipeline:
         self.security_engine = security_engine
         self.security_llm = security_llm
 
-    def run(self, source_code: str) -> ReportSchema:
+    def run(
+        self,
+        source_code: str,
+        external_context=None,
+    ) -> ReportSchema:
 
         try:
             analysis = self.analyzer(source_code)
@@ -29,7 +33,13 @@ class AnalysisPipeline:
             raise PipelineError("static_analyzer") from exc
 
         try:
-            findings = self.security_engine(analysis)
+            if external_context is None:
+                findings = self.security_engine(analysis)
+            else:
+                findings = self.security_engine(
+                    analysis,
+                    external_context=external_context,
+                )
         except Exception as exc:
             raise PipelineError("security_engine") from exc
 
@@ -41,4 +51,4 @@ class AnalysisPipeline:
         try:
             return ReportSchema.model_validate(report)
         except Exception as exc:
-            raise PipelineError("report_validation") from exc 
+            raise PipelineError("report_validation") from exc

@@ -288,7 +288,7 @@ def analyze(
         )
 
     try:
-        report = pipeline.run(data.source_code)
+        report = pipeline.run(data.source_code, external_context=data.external_context)
 
         saved_report = crud.create_report(db, report)
 
@@ -344,7 +344,8 @@ def start_analysis_job(
             data.source_code,
             pipeline,
             session_factory,
-            limiter
+            limiter,
+            external_context=data.external_context
         )
 
         return result

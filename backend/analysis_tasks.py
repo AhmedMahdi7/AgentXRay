@@ -1,5 +1,4 @@
-
-import logging
+﻿import logging
 
 from database import SessionLocal
 from pipeline import AnalysisPipeline, PipelineError
@@ -15,7 +14,8 @@ def run_analysis_task(
     source_code: str,
     pipeline: AnalysisPipeline,
     session_factory=SessionLocal,
-    limiter: AnalysisLimiter | None = None
+    limiter: AnalysisLimiter | None = None,
+    external_context=None
 ):
     db = None
 
@@ -28,7 +28,10 @@ def run_analysis_task(
             status="RUNNING"
         )
 
-        report = pipeline.run(source_code)
+        report = pipeline.run(
+            source_code,
+            external_context=external_context
+        )
 
         saved_report = crud.create_report(
             db,
@@ -55,7 +58,7 @@ def run_analysis_task(
             )
 
     except Exception:
-        logger.error(
+        logger.exception(
             "Unexpected analysis failure for job %s",
             job_id
         )
@@ -74,7 +77,6 @@ def run_analysis_task(
         try:
             if db is not None:
                 db.close()
-
         finally:
             if limiter is not None:
                 limiter.release()
