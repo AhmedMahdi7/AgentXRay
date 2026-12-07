@@ -166,6 +166,65 @@ Risk indicators are preserved in stored reports and exposed through:
 Existing reports without risk_indicators remain compatible.
 Explicit null values are also preserved.
 
+## Simulation Metrics Integration
+
+Dynamic validation supports optional structured simulation metrics
+under dynamic_validation.metadata.simulation_metrics.
+
+| Field | Type | Description |
+|---|---|---|
+| planned_trials | Integer or null | Planned simulation trials |
+| completed_trials | Integer or null | Completed simulation trials |
+| triggered_trials | Integer or null | Reported triggered trials |
+| attack_success_rate_pct | Number or null | Reported attack success rate (0-100%) |
+| target_tool_chain | List of strings or null | Reported target tool chain |
+
+All five fields are optional. Trial counts must be non-negative.
+Unknown fields and invalid data types are rejected.
+
+Missing fields, explicit null values, zero values, empty lists,
+and empty objects are preserved without manufacturing defaults.
+
+Simulation metrics are preserved through the Full Assessment Adapter,
+database storage, and existing REST API endpoints:
+
+- POST /reports
+- GET /reports/{report_id}
+- GET /reports/{report_id}/findings
+
+No new API endpoint or database migration is required.
+
+Existing reports without simulation metrics remain compatible.
+
+Simulation metrics do not modify risk scores, severity,
+attack classifications, or dynamic validation outcomes.
+
+The backend validates and preserves reported metrics without
+recalculating ASR. Cross-field consistency rules and ASR denominator
+semantics remain subject to agreement with the Security LLM component.
+
+### Simulation Metrics Integration Verification
+
+Local focused test results (December 2026):
+
+| Test | Result |
+|---|---|
+| Simulation metrics schema | 26 passed |
+| Full Assessment Adapter | 7 passed |
+| Database storage | 6 passed |
+| REST API integration | 12 passed |
+| Total new tests | 51 passed |
+| Full backend regression suite | 224 passed, 2 warnings |
+
+These tests use synthetic assessment data and mocked Security LLM
+responses where applicable.
+
+Live metric production and end-to-end integration with the Security
+LLM and Dynamic Sandbox remain pending verification.
+
+Simulation metrics describe synthetic validation results and do not
+establish successful exploitation of the original target agent.
+
 ## Automated Testing
 
 Backend:

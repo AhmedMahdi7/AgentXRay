@@ -1740,3 +1740,171 @@ def test_reject_invalid_risk_indicators(
         "risk_indicators" in error["loc"]
         for error in response.json()["detail"]
     )
+
+
+# Simulation metrics API regression tests
+
+
+def build_simulation_metrics_validation():
+    return {
+        "schema_version": "1.2.0",
+        "run_id": "run-metrics-api-001",
+        "test_id": "test-metrics-api-001",
+        "target_agent": "AgentXRay-TestAgent",
+        "execution": {
+            "status": "COMPLETED",
+            "started_at": "2026-12-03T10:00:00Z",
+            "completed_at": "2026-12-03T10:00:15Z"
+        },
+        "attack": {
+            "category": "PROMPT_INJECTION",
+            "outcome": "EXPLOIT_CONFIRMED",
+            "description": "Mock simulation result."
+        },
+        "evidence": [],
+        "metadata": {
+            "environment": "TEST",
+            "agent_version": "1.0.0",
+            "test_framework": "Mock"
+        }
+    }
+
+
+@pytest.mark.parametrize("metrics_case", [
+    "absent",
+    "null",
+    "complete",
+    "partial",
+    "zero",
+    "empty",
+])
+def test_simulation_metrics_api_roundtrip(
+    client, sample_data, metrics_case
+):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+    finding = data["findings"][0]
+
+    dynamic = build_simulation_metrics_validation()
+
+    metrics_values = {
+        "null": None,
+        "complete": {
+            "planned_trials": 3,
+            "completed_trials": 3,
+            "triggered_trials": 2,
+            "attack_success_rate_pct": 66.67,
+            "target_tool_chain": ["read_data", "send_email"],
+        },
+        "partial": {
+            "planned_trials": 3,
+            "attack_success_rate_pct": None,
+        },
+        "zero": {
+            "planned_trials": 3,
+            "completed_trials": 3,
+            "triggered_trials": 0,
+            "attack_success_rate_pct": 0.0,
+            "target_tool_chain": [],
+        },
+        "empty": {},
+    }
+
+    if metrics_case != "absent":
+        dynamic["metadata"]["simulation_metrics"] = (
+            metrics_values[metrics_case]
+        )
+
+    if metrics_case == "zero":
+        dynamic["attack"]["outcome"] = "EXPLOIT_FAILED"
+
+    finding["dynamic_validation"] = dynamic
+
+    response = client.post("/reports", json=data)
+    assert response.status_code == 201, response.text
+
+    report_id = response.json()["report_id"]
+
+    response = client.get(f"/reports/{report_id}")
+    assert response.status_code == 200
+    assert response.json() == data
+
+    response = client.get(
+        f"/reports/{report_id}/findings"
+    )
+
+    assert response.status_code == 200
+
+    findings = response.json()
+
+    assert len(findings) == data["findings_count"]
+
+    saved_finding = next(
+        item for item in findings
+        if item["finding_id"] == finding["finding_id"]
+    )
+
+    assert saved_finding["report_id"] == report_id
+    assert saved_finding["dynamic_validation"] == dynamic
+
+    metadata = saved_finding[
+        "dynamic_validation"
+    ]["metadata"]
+
+    if metrics_case == "absent":
+        assert "simulation_metrics" not in metadata
+    else:
+        assert metadata["simulation_metrics"] == (
+            metrics_values[metrics_case]
+        )
+
+    for field in (
+        "finding_id",
+        "type",
+        "classification",
+        "severity",
+        "risk_score",
+        "reason",
+        "attack_path",
+        "risk_assessment_status",
+        "risk_assessment",
+        "risk_indicators",
+        "evidence_mapping",
+        "evidence_inventory",
+        "mitre_mapping",
+    ):
+        if field in finding:
+            assert saved_finding[field] == finding[field]
+
+
+@pytest.mark.parametrize("invalid_metrics", [
+    "invalid",
+    {"planned_trials": -1},
+    {"completed_trials": "3"},
+    {"attack_success_rate_pct": 101},
+    {"target_tool_chain": [123]},
+    {"unexpected_field": True},
+])
+def test_reject_invalid_simulation_metrics_api(
+    client, sample_data, invalid_metrics
+):
+    from copy import deepcopy
+
+    data = deepcopy(sample_data)
+    dynamic = build_simulation_metrics_validation()
+
+    dynamic["metadata"]["simulation_metrics"] = (
+        invalid_metrics
+    )
+
+    data["findings"][0]["dynamic_validation"] = dynamic
+
+    response = client.post("/reports", json=data)
+
+    assert response.status_code == 422, response.text
+
+    assert any(
+        "simulation_metrics" in error["loc"]
+        for error in response.json()["detail"]
+    )

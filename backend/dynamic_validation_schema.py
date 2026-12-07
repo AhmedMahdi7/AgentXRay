@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Field,
     field_validator,
     model_validator,
     model_serializer,
@@ -74,6 +75,28 @@ class ContainerInspectionStatusSchema(BaseModel):
         return data
 
 
+class SimulationMetricsSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    planned_trials: int | None = Field(default=None, ge=0)
+    completed_trials: int | None = Field(default=None, ge=0)
+    triggered_trials: int | None = Field(default=None, ge=0)
+    attack_success_rate_pct: float | None = Field(
+        default=None, ge=0, le=100
+    )
+    target_tool_chain: list[str] | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_metrics(self, handler):
+        data = handler(self)
+
+        for field in type(self).model_fields:
+            if field not in self.model_fields_set:
+                data.pop(field, None)
+
+        return data
+
+
 class MetadataSchema(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -81,6 +104,7 @@ class MetadataSchema(BaseModel):
     agent_version: str
     test_framework: str
 
+    simulation_metrics: SimulationMetricsSchema | None = None
     simulation_mode: str | None = None
     simulation_disclaimer: str | None = None
     docker_network_isolation: str | None = None
@@ -101,6 +125,7 @@ class MetadataSchema(BaseModel):
         data = handler(self)
 
         optional_fields = (
+            "simulation_metrics",
             "simulation_mode",
             "simulation_disclaimer",
             "docker_network_isolation",

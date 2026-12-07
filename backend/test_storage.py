@@ -338,3 +338,147 @@ def test_risk_indicators_storage(indicator_case):
 
     finally:
         test_engine.dispose()
+
+
+# Simulation metrics storage regression tests
+
+
+@pytest.mark.parametrize("metrics_case", [
+    "absent",
+    "null",
+    "complete",
+    "partial",
+    "zero",
+    "empty",
+])
+def test_simulation_metrics_storage(metrics_case):
+    test_engine = get_test_engine()
+
+    try:
+        Base.metadata.create_all(bind=test_engine)
+
+        TestSessionLocal = sessionmaker(
+            autocommit=False,
+            autoflush=False,
+            bind=test_engine
+        )
+
+        file = (
+            Path(__file__).parent
+            / "samples"
+            / "devops_agent_final_report.json"
+        )
+
+        data = ReportSchema.model_validate_json(
+            file.read_text(encoding="utf-8-sig")
+        ).model_dump(mode="json")
+
+        assert data["findings"]
+
+        finding = data["findings"][0]
+        original_finding = finding.copy()
+
+        dynamic = {
+            "schema_version": "1.2.0",
+            "run_id": "run-metrics-storage-001",
+            "test_id": "test-metrics-storage-001",
+            "target_agent": "AgentXRay-TestAgent",
+            "execution": {
+                "status": "COMPLETED",
+                "started_at": "2026-12-03T10:00:00Z",
+                "completed_at": "2026-12-03T10:00:15Z"
+            },
+            "attack": {
+                "category": "PROMPT_INJECTION",
+                "outcome": "EXPLOIT_CONFIRMED",
+                "description": "Mock simulation result."
+            },
+            "evidence": [],
+            "metadata": {
+                "environment": "TEST",
+                "agent_version": "1.0.0",
+                "test_framework": "Mock"
+            }
+        }
+
+        metrics_values = {
+            "null": None,
+            "complete": {
+                "planned_trials": 3,
+                "completed_trials": 3,
+                "triggered_trials": 2,
+                "attack_success_rate_pct": 66.67,
+                "target_tool_chain": ["read_data", "send_email"],
+            },
+            "partial": {
+                "planned_trials": 3,
+                "attack_success_rate_pct": None,
+            },
+            "zero": {
+                "planned_trials": 3,
+                "completed_trials": 3,
+                "triggered_trials": 0,
+                "attack_success_rate_pct": 0.0,
+                "target_tool_chain": [],
+            },
+            "empty": {},
+        }
+
+        if metrics_case != "absent":
+            dynamic["metadata"]["simulation_metrics"] = (
+                metrics_values[metrics_case]
+            )
+
+        if metrics_case == "zero":
+            dynamic["attack"]["outcome"] = "EXPLOIT_FAILED"
+
+        finding["dynamic_validation"] = dynamic
+
+        validated = ReportSchema.model_validate(data)
+
+        assert validated.model_dump(mode="json") == data
+
+        with TestSessionLocal() as db:
+            report = create_report(db, validated)
+            report_id = report.id
+
+        try:
+            with TestSessionLocal() as db:
+                saved_report = get_report(db, report_id)
+                findings = get_findings(db, report_id)
+
+                assert saved_report is not None
+                assert len(findings) == validated.findings_count
+                assert saved_report.raw_report == data
+
+                saved_finding = (
+                    saved_report.raw_report["findings"][0]
+                )
+
+                assert saved_finding["dynamic_validation"] == dynamic
+
+                metadata = saved_finding[
+                    "dynamic_validation"
+                ]["metadata"]
+
+                if metrics_case == "absent":
+                    assert "simulation_metrics" not in metadata
+                else:
+                    assert metadata["simulation_metrics"] == (
+                        metrics_values[metrics_case]
+                    )
+
+                for key, value in original_finding.items():
+                    if key != "dynamic_validation":
+                        assert saved_finding[key] == value
+
+        finally:
+            with TestSessionLocal() as db:
+                saved_report = get_report(db, report_id)
+
+                if saved_report is not None:
+                    db.delete(saved_report)
+                    db.commit()
+
+    finally:
+        test_engine.dispose()

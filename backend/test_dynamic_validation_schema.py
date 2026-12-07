@@ -322,3 +322,89 @@ def test_skipped_with_compose_metadata(sample_validation):
 
     assert "container_environment" not in metadata
     assert result.model_dump(mode="json") == sample_validation
+
+
+# Simulation metrics regression tests
+
+
+@pytest.mark.parametrize("metrics", [
+    None,
+    {},
+    {
+        "planned_trials": 3,
+        "completed_trials": 3,
+        "triggered_trials": 2,
+        "attack_success_rate_pct": 66.67,
+        "target_tool_chain": ["send_email"],
+    },
+    {
+        "planned_trials": None,
+        "completed_trials": None,
+        "triggered_trials": None,
+        "attack_success_rate_pct": None,
+        "target_tool_chain": None,
+    },
+    {
+        "planned_trials": 0,
+        "completed_trials": 0,
+        "triggered_trials": 0,
+        "attack_success_rate_pct": None,
+        "target_tool_chain": [],
+    },
+    {"planned_trials": 3},
+    {"attack_success_rate_pct": 0.0},
+    {"attack_success_rate_pct": 100.0},
+    {"target_tool_chain": ["read_data", "send_email"]},
+])
+def test_simulation_metrics_preserved(sample_validation, metrics):
+    sample_validation["metadata"]["simulation_metrics"] = metrics
+
+    result = DynamicValidationSchema.model_validate(
+        sample_validation
+    )
+
+    assert result.model_dump(mode="json") == sample_validation
+
+
+def test_legacy_simulation_metrics_absent(sample_validation):
+    result = DynamicValidationSchema.model_validate(
+        sample_validation
+    )
+
+    metadata = result.model_dump(mode="json")["metadata"]
+
+    assert "simulation_metrics" not in metadata
+    assert result.model_dump(mode="json") == sample_validation
+
+
+@pytest.mark.parametrize("metrics", [
+    "invalid",
+    [],
+    {"planned_trials": -1},
+    {"completed_trials": -1},
+    {"triggered_trials": -1},
+    {"planned_trials": "3"},
+    {"completed_trials": 2.5},
+    {"triggered_trials": True},
+    {"attack_success_rate_pct": -0.1},
+    {"attack_success_rate_pct": 100.1},
+    {"attack_success_rate_pct": "50"},
+    {"attack_success_rate_pct": True},
+    {"target_tool_chain": "send_email"},
+    {"target_tool_chain": [123]},
+    {"unexpected_field": True},
+    {"attack_success_rate_pct": float("nan")},
+])
+def test_invalid_simulation_metrics_rejected(
+    sample_validation,
+    metrics,
+):
+    sample_validation["metadata"]["simulation_metrics"] = metrics
+
+    with pytest.raises(ValidationError) as exc_info:
+        DynamicValidationSchema.model_validate(sample_validation)
+
+    assert any(
+        "simulation_metrics" in error["loc"]
+        for error in exc_info.value.errors()
+    )

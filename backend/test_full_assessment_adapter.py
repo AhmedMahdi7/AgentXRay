@@ -515,3 +515,124 @@ def test_container_metadata_integration(
         for key, value in before.items():
             if key not in ("ai_explanation", "dynamic_validation"):
                 assert after[key] == value
+
+
+# Simulation metrics integration tests
+
+
+@pytest.mark.parametrize("status,outcome,metrics", [
+    (
+        "COMPLETED",
+        "EXPLOIT_CONFIRMED",
+        {
+            "planned_trials": 3,
+            "completed_trials": 3,
+            "triggered_trials": 2,
+            "attack_success_rate_pct": 66.67,
+            "target_tool_chain": ["read_data", "send_email"],
+        },
+    ),
+    (
+        "FAILED",
+        "INCONCLUSIVE",
+        {
+            "planned_trials": 3,
+            "completed_trials": 1,
+            "triggered_trials": None,
+            "attack_success_rate_pct": None,
+        },
+    ),
+    (
+        "SKIPPED",
+        "NOT_APPLICABLE",
+        None,
+    ),
+    (
+        "COMPLETED",
+        "EXPLOIT_FAILED",
+        {
+            "planned_trials": 3,
+            "completed_trials": 3,
+            "triggered_trials": 0,
+            "attack_success_rate_pct": 0.0,
+            "target_tool_chain": [],
+        },
+    ),
+    (
+        "COMPLETED",
+        "EXPLOIT_CONFIRMED",
+        {"planned_trials": 3},
+    ),
+])
+def test_simulation_metrics_adapter_preserved(
+    engine_report, assessment_result, status, outcome, metrics
+):
+    original = deepcopy(engine_report)
+    dynamic = assessment_result["dynamic_validation"]
+
+    dynamic["execution"]["status"] = status
+    dynamic["attack"]["outcome"] = outcome
+    dynamic["metadata"]["simulation_metrics"] = metrics
+
+    expected = deepcopy(dynamic)
+    original_assessment = deepcopy(assessment_result)
+
+    assessment = Mock(return_value=assessment_result)
+    adapter = FullAssessmentAdapter(assessment)
+
+    result = adapter(engine_report)
+
+    assert engine_report == original
+    assert assessment_result == original_assessment
+    assert result["findings_count"] == original["findings_count"]
+    assert len(result["findings"]) == len(original["findings"])
+    assert assessment.call_count == len(original["findings"])
+
+    for before, after in zip(
+        original["findings"], result["findings"]
+    ):
+        assert after["dynamic_validation"] == expected
+
+        for key, value in before.items():
+            if key not in ("ai_explanation", "dynamic_validation"):
+                assert after[key] == value
+
+
+def test_legacy_simulation_metrics_adapter(
+    engine_report, assessment_result
+):
+    adapter = FullAssessmentAdapter(
+        Mock(return_value=assessment_result)
+    )
+
+    result = adapter(engine_report)
+
+    assert result["findings"]
+
+    for finding in result["findings"]:
+        metadata = finding["dynamic_validation"]["metadata"]
+
+        assert "simulation_metrics" not in metadata
+        assert finding["dynamic_validation"] == (
+            assessment_result["dynamic_validation"]
+        )
+
+
+def test_invalid_simulation_metrics_adapter(
+    engine_report, assessment_result
+):
+    assessment_result["dynamic_validation"]["metadata"][
+        "simulation_metrics"
+    ] = {"attack_success_rate_pct": 101}
+
+    adapter = FullAssessmentAdapter(
+        Mock(return_value=assessment_result)
+    )
+
+    with pytest.raises(ValidationError) as exc_info:
+        adapter(engine_report)
+
+    assert any(
+        "simulation_metrics" in error["loc"]
+        for error in exc_info.value.errors()
+    )
