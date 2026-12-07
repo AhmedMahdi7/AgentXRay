@@ -2,20 +2,55 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  AlertCircle, ArrowRight, Check, CheckCircle2, ChevronDown,
-  CircleHelp, Code2, FileArchive, FileCode2, FileUp,
+  AlertCircle, ArrowRight, Check, CheckCircle2,
+  CircleHelp, Code2, FileCode2, FileUp,
   LoaderCircle, Play, ShieldCheck, UploadCloud, X,
+  RefreshCw, WifiOff, Clock,
 } from 'lucide-react'
+
 import { apiService, USE_MOCK_DATA } from '../services/api.js'
 
+import {
+  POLL_INTERVAL_MS,
+  normalizeJobStatus,
+  isTerminalStatus,
+  classifyPollingError,
+  getRetryDelay,
+  getSubmissionError,
+  isValidReportId,
+  isValidJobId,
+  saveActiveJobId,
+  loadActiveJobId,
+  clearActiveJobId,
+} from '../services/analysisJob.js'
+
 const MAX_FILE_SIZE = 400000
+const MAX_SOURCE_LENGTH = 100000
+const MAX_TIMER_DELAY = 2147483647
+
 const ACCEPTED_EXTENSIONS = ['py']
 
 const assessmentOptions = [
-  { id: 'prompt-injection', label: 'Prompt injection', description: 'Untrusted instructions and retrieved content' },
-  { id: 'tool-security', label: 'Tool permissions', description: 'Excessive agency and unsafe tool execution' },
-  { id: 'data-exposure', label: 'Sensitive data exposure', description: 'Secrets, credentials, and data leakage' },
-  { id: 'attack-paths', label: 'Attack path analysis', description: 'Chained weaknesses and reachable impact' },
+  {
+    id: 'prompt-injection',
+    label: 'Prompt injection',
+    description: 'Untrusted instructions and retrieved content',
+  },
+  {
+    id: 'tool-security',
+    label: 'Tool permissions',
+    description: 'Excessive agency and unsafe tool execution',
+  },
+  {
+    id: 'data-exposure',
+    label: 'Sensitive data exposure',
+    description: 'Secrets, credentials, and data leakage',
+  },
+  {
+    id: 'attack-paths',
+    label: 'Attack path analysis',
+    description: 'Chained weaknesses and reachable impact',
+  },
 ]
 
 const statusLabels = {
@@ -23,127 +58,381 @@ const statusLabels = {
   running: 'Analysis in progress',
   completed: 'Analysis completed',
   failed: 'Analysis failed',
+  unknown: 'Analysis status unknown',
 }
 
-function normalizeStatus(status = '') {
-  const value = String(status).toLowerCase()
-
-  if (['complete', 'completed', 'succeeded', 'success', 'done'].includes(value)) return 'completed'
-  if (['failed', 'failure', 'error'].includes(value)) return 'failed'
-  if (['running', 'processing', 'in_progress', 'in-progress'].includes(value)) return 'running'
-
-  return 'queued'
+function unwrapResponse(response) {
+  return response?.data?.data ?? response?.data ?? response
 }
 
-function getLanguageFromFile(fileName = '') {
-  const extension = fileName.split('.').pop()?.toLowerCase()
+function restoreJob() {
+  const jobId = loadActiveJobId()
 
-  if (extension === 'py') return 'python'
-  if (['js', 'jsx'].includes(extension)) return 'javascript'
-  if (['ts', 'tsx'].includes(extension)) return 'typescript'
-  if (extension === 'json') return 'json'
+  if (!jobId) return null
 
-  return 'auto'
+  return {
+    job_id: jobId,
+    status: 'unknown',
+    report_id: null,
+  }
 }
 
-function getErrorMessage(error) {
-  return (typeof error?.response?.data?.detail === 'string' ? error.response.data.detail : null) ||
-    error?.response?.data?.message ||
-    error?.message ||
-    'Something went wrong. Please try again.'
+function formatTimestamp(value) {
+  if (typeof value !== 'string' || !value.trim()) {
+    return null
+  }
+
+  const date = new Date(value)
+
+  if (!Number.isFinite(date.getTime())) {
+    return null
+  }
+
+  return date.toLocaleString()
+}
+
+function getJobMessage(job, status) {
+  if (
+    status === 'failed' &&
+    typeof job?.error_message === 'string' &&
+    job.error_message.trim()
+  ) {
+    return job.error_message
+  }
+
+  switch (status) {
+    case 'queued':
+      return 'The analysis request has been accepted and is waiting for processing.'
+
+    case 'running':
+      return 'The security assessment is being processed by the analysis worker.'
+
+    case 'completed':
+      return 'The analysis worker has finished processing this job.'
+
+    case 'failed':
+      return 'The backend reported that the analysis failed.'
+
+    default:
+      return 'Waiting for a verified analysis status from the server.'
+  }
+}
+
+function JobTimestamp({ label, value }) {
+  const formatted = formatTimestamp(value)
+
+  if (!formatted) return null
+
+  return (
+    <div>
+      <div className="text-[10px] text-slate-500">
+        {label}
+      </div>
+      <div className="mt-1 text-xs text-slate-300">
+        {formatted}
+      </div>
+    </div>
+  )
 }
 
 export default function Analysis() {
   const navigate = useNavigate()
+
   const fileInputRef = useRef(null)
-  const pollingRef = useRef(false)
+  const submittingRef = useRef(false)
+  const mountedRef = useRef(false)
+  const pollingRequestRef = useRef(null)
 
   const [mode, setMode] = useState('upload')
   const [file, setFile] = useState(null)
   const [code, setCode] = useState('')
-  const [language, setLanguage] = useState('python')
-  const [selectedChecks, setSelectedChecks] = useState(
-    assessmentOptions.map(option => option.id)
-  )
   const [isDragging, setIsDragging] = useState(false)
-  const [job, setJob] = useState(null)
-  const [progress, setProgress] = useState(0)
+
+  const [job, setJob] = useState(restoreJob)
   const [error, setError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  const status = normalizeStatus(job?.status)
-  const isRunning = Boolean(job) &&
-    !['completed', 'failed'].includes(status)
-  const isComplete = status === 'completed'
-  const isFailed = status === 'failed'
+  const [monitoring, setMonitoring] = useState({
+    state: 'idle',
+    message: '',
+    retryDelayMs: null,
+  })
+
+  const [monitoringVersion, setMonitoringVersion] = useState(0)
+  const [lastCheckedAt, setLastCheckedAt] = useState(null)
+  const [storageWarning, setStorageWarning] = useState('')
+
+  const status = normalizeJobStatus(job?.status)
+
+  const isComplete = Boolean(job) && status === 'completed'
+  const isFailed = Boolean(job) && status === 'failed'
+
+  const hasActiveJob =
+    Boolean(job) && !isTerminalStatus(status)
+
+  const hasValidReport =
+    isComplete && isValidReportId(job?.report_id)
+
+  const isReconnecting =
+    hasActiveJob && monitoring.state === 'reconnecting'
+
+  const isMonitoringPaused =
+    hasActiveJob && monitoring.state === 'paused'
+
+  const isCheckingStatus =
+    hasActiveJob && monitoring.state === 'checking'
+
+  const formLocked = isSubmitting || hasActiveJob
 
   const canStart = mode === 'upload'
     ? Boolean(file)
-    : Boolean(code.trim())
+    : Boolean(code.trim()) && code.length <= MAX_SOURCE_LENGTH
 
-  // Monitor the analysis job until it finishes.
+  const jobId = job?.job_id
+
+  // Track the component lifecycle without cancelling backend jobs.
   useEffect(() => {
-    if (!job?.job_id || !isRunning) return undefined
+    mountedRef.current = true
+
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  // Monitor the current job using sequential status requests.
+  useEffect(() => {
+    if (!isValidJobId(jobId) || !hasActiveJob) {
+      return undefined
+    }
 
     let active = true
+    let timerId = null
+    let consecutiveFailures = 0
 
-    const poll = async () => {
-      if (pollingRef.current) return
+    function schedulePoll(delayMs) {
+      if (!active) return
 
-      pollingRef.current = true
+      if (timerId !== null) {
+        window.clearTimeout(timerId)
+      }
 
-      try {
-        const response = await apiService.getAnalysis(job.job_id)
+      // Browser timers cannot safely accept arbitrarily large delays.
+      // Split long Retry-After intervals into safe timer segments.
+      let remaining = Math.max(0, delayMs)
+
+      const scheduleSegment = () => {
         if (!active) return
 
-        const data = response.data?.data || response.data || response
-        const nextStatus = normalizeStatus(data.status || data.state)
+        const segment = Math.min(
+          remaining,
+          MAX_TIMER_DELAY
+        )
 
-        setJob(current => ({
-          ...current,
-          ...data,
-          status: nextStatus,
-        }))
+        timerId = window.setTimeout(() => {
+          timerId = null
 
-        if (typeof data.progress === 'number') {
-          setProgress(Math.min(100, Math.max(0, data.progress)))
-        } else if (nextStatus === 'completed') {
-          setProgress(100)
-        } else if (nextStatus === 'running') {
-          setProgress(current => Math.max(current, 35))
+          if (!active) return
+
+          remaining -= segment
+
+          if (remaining > 0) {
+            scheduleSegment()
+          } else {
+            poll()
+          }
+        }, segment)
+      }
+
+      scheduleSegment()
+    }
+
+    async function poll() {
+      if (!active) return
+
+      // Prevent overlapping requests, including React Strict Mode
+      // effect restarts and manual monitoring restarts.
+      const previousRequest = pollingRequestRef.current
+
+      if (previousRequest) {
+        try {
+          await previousRequest
+        } catch {
+          // The original polling lifecycle handles its own errors.
         }
+
+        if (!active) return
+
+        if (pollingRequestRef.current) {
+          schedulePoll(100)
+          return
+        }
+      }
+
+      let request = null
+
+      try {
+        request = Promise.resolve(
+          apiService.getAnalysis(jobId)
+        )
+
+        pollingRequestRef.current = request
+
+        const response = await request
+
+        if (!active) return
+
+        const data = unwrapResponse(response)
+
+        if (
+          !data ||
+          typeof data !== 'object' ||
+          Array.isArray(data)
+        ) {
+          setMonitoring({
+            state: 'paused',
+            message:
+              'The server returned an invalid analysis status response. Retry the status check manually.',
+            retryDelayMs: null,
+          })
+
+          return
+        }
+
+        if (
+          typeof data.job_id !== 'string' ||
+          data.job_id.toLowerCase() !== jobId.toLowerCase()
+        ) {
+          setMonitoring({
+            state: 'paused',
+            message:
+              'The server response did not match the monitored analysis job. Monitoring was paused to avoid displaying incorrect results.',
+            retryDelayMs: null,
+          })
+
+          return
+        }
+
+        const nextStatus = normalizeJobStatus(
+          data.status ?? data.state
+        )
+
+        if (nextStatus === 'unknown') {
+          setMonitoring({
+            state: 'paused',
+            message:
+              'The server returned an unrecognized analysis status. The last verified job status has been preserved.',
+            retryDelayMs: null,
+          })
+
+          return
+        }
+
+        consecutiveFailures = 0
+
+        setLastCheckedAt(Date.now())
+
+        setJob(current => {
+          if (current?.job_id !== jobId) {
+            return current
+          }
+
+          return {
+            ...current,
+            ...data,
+            job_id: jobId,
+            status: nextStatus,
+            report_id: data.report_id ?? null,
+          }
+        })
+
+        setMonitoring({
+          state: 'connected',
+          message: '',
+          retryDelayMs: null,
+        })
+
+        if (isTerminalStatus(nextStatus)) {
+          // Keep the job ID until the user starts or clears a job.
+          // This allows terminal results to be recovered after refresh.
+          return
+        }
+
+        schedulePoll(POLL_INTERVAL_MS)
       } catch (pollError) {
-        if (active) {
-          setError(`Unable to retrieve analysis status: ${getErrorMessage(pollError)}`)
-          setJob(current => ({ ...current, status: 'failed' }))
+        if (!active) return
+
+        const result = classifyPollingError(pollError)
+
+        if (!result.retryable) {
+          setMonitoring({
+            state: 'paused',
+            message: result.message,
+            retryDelayMs: null,
+          })
+
+          return
         }
+
+        consecutiveFailures += 1
+
+        const retryDelayMs = getRetryDelay(
+          consecutiveFailures,
+          result.retryAfterMs
+        )
+
+        setMonitoring({
+          state: 'reconnecting',
+          message: result.message,
+          retryDelayMs,
+        })
+
+        schedulePoll(retryDelayMs)
       } finally {
-        pollingRef.current = false
+        if (
+          request &&
+          pollingRequestRef.current === request
+        ) {
+          pollingRequestRef.current = null
+        }
       }
     }
 
-    poll()
+    setMonitoring({
+      state: 'checking',
+      message: '',
+      retryDelayMs: null,
+    })
 
-    const intervalId = window.setInterval(poll, 1400)
+    poll()
 
     return () => {
       active = false
-      window.clearInterval(intervalId)
+
+      if (timerId !== null) {
+        window.clearTimeout(timerId)
+      }
     }
-  }, [job?.job_id, isRunning])
+  }, [jobId, hasActiveJob, monitoringVersion])
 
-  useEffect(() => {
-    if (isComplete) setProgress(100)
-  }, [isComplete])
-
-  // Validate and select a source file.
+  // Validate and select a Python source file.
   const validateFile = candidate => {
-    if (!candidate) return
+    if (!candidate || formLocked) return
 
-    const extension = candidate.name.split('.').pop()?.toLowerCase()
+    const extension = candidate.name
+      .split('.')
+      .pop()
+      ?.toLowerCase()
 
     if (!ACCEPTED_EXTENSIONS.includes(extension)) {
-      setError(`Unsupported file type. Accepted formats: ${ACCEPTED_EXTENSIONS.join(', ')}.`)
+      setError(
+        `Unsupported file type. Accepted formats: ${ACCEPTED_EXTENSIONS.join(', ')}.`
+      )
+
+      return
+    }
+
+    if (candidate.size === 0) {
+      setError('The selected file is empty.')
       return
     }
 
@@ -154,63 +443,189 @@ export default function Analysis() {
 
     setError('')
     setFile(candidate)
-    setLanguage(getLanguageFromFile(candidate.name))
   }
 
   const handleDrop = event => {
     event.preventDefault()
     setIsDragging(false)
+
+    if (formLocked) return
+
     validateFile(event.dataTransfer.files?.[0])
   }
 
-  const toggleCheck = id => {
-    setSelectedChecks(current =>
-      current.includes(id)
-        ? current.filter(item => item !== id)
-        : [...current, id]
-    )
+  const changeMode = nextMode => {
+    if (formLocked) return
+
+    setMode(nextMode)
+    setError('')
   }
 
-  // Submit the source code and create an analysis job.
-  const startAnalysis = async () => {
-    if (!canStart || isSubmitting || isRunning || selectedChecks.length === 0) return
+  const retryMonitoring = () => {
+    if (
+      !hasActiveJob ||
+      !isMonitoringPaused ||
+      !isValidJobId(jobId)
+    ) {
+      return
+    }
 
-    setError('')
+    setMonitoring({
+      state: 'checking',
+      message: '',
+      retryDelayMs: null,
+    })
+
+    setMonitoringVersion(current => current + 1)
+  }
+
+  const resetJob = () => {
+    if (submittingRef.current || hasActiveJob) {
+      return
+    }
+
+    const cleared = clearActiveJobId()
+
     setJob(null)
-    setProgress(3)
+    setError('')
+    setLastCheckedAt(null)
+
+    setStorageWarning(
+      cleared
+        ? ''
+        : 'The saved job reference could not be cleared from session storage.'
+    )
+
+    setMonitoring({
+      state: 'idle',
+      message: '',
+      retryDelayMs: null,
+    })
+  }
+
+  const stopMonitoring = () => {
+    if (!hasActiveJob || !isMonitoringPaused) {
+      return
+    }
+
+    const confirmed = window.confirm(
+      'Stop monitoring this analysis job? ' +
+      'This does not cancel the backend analysis. ' +
+      'The job may still be running.'
+    )
+
+    if (!confirmed) return
+
+    const cleared = clearActiveJobId()
+
+    setJob(null)
+    setLastCheckedAt(null)
+    setError('')
+
+    setStorageWarning(
+      cleared
+        ? 'Monitoring was stopped. The backend analysis was not cancelled.'
+        : 'Monitoring was stopped, but the saved job reference could not be cleared.'
+    )
+
+    setMonitoring({
+      state: 'idle',
+      message: '',
+      retryDelayMs: null,
+    })
+  }
+
+  // Submit the source code exactly once per submission action.
+  const startAnalysis = async () => {
+    if (
+      !canStart ||
+      submittingRef.current ||
+      isSubmitting ||
+      hasActiveJob
+    ) {
+      return
+    }
+
+    submittingRef.current = true
+
     setIsSubmitting(true)
+    setError('')
+    setStorageWarning('')
 
     try {
       const payload = {
         file: mode === 'upload' ? file : null,
         code: mode === 'paste' ? code : '',
-        language,
-        source_name: mode === 'upload' ? file.name : 'Pasted source code',
-        assessment_types: selectedChecks,
       }
 
       const response = await apiService.createAnalysis(payload)
-      const data = response.data?.data || response.data || response
-      const jobId = data.job_id || data.id
+      const data = unwrapResponse(response)
 
-      if (!jobId) {
-        throw new Error('The server response did not include an analysis job ID.')
+      const newJobId = data?.job_id ?? data?.id
+
+      if (!isValidJobId(newJobId)) {
+        throw new Error(
+          'The submission response did not contain a valid analysis job ID. ' +
+          'The server may have accepted the request. ' +
+          'Check existing analyses before submitting again.'
+        )
       }
+
+      const nextStatus = normalizeJobStatus(
+        data.status ?? data.state
+      )
+
+      // Persist the ID even if the user navigated away while submitting.
+      const saved = saveActiveJobId(newJobId)
+
+      if (!mountedRef.current) return
 
       setJob({
         ...data,
-        job_id: jobId,
-        status: normalizeStatus(data.status || 'queued'),
+        job_id: newJobId,
+        status: nextStatus,
+        report_id: data.report_id ?? null,
       })
 
-      setProgress(typeof data.progress === 'number' ? data.progress : 8)
+      setLastCheckedAt(null)
+
+      setMonitoring({
+        state: isTerminalStatus(nextStatus)
+          ? 'connected'
+          : 'checking',
+        message: '',
+        retryDelayMs: null,
+      })
+
+      if (!saved) {
+        setStorageWarning(
+          'The analysis job was created, but its ID could not be saved. ' +
+          'Automatic recovery after refreshing this page may be unavailable.'
+        )
+      }
     } catch (submitError) {
-      setError(getErrorMessage(submitError))
-      setJob(null)
-      setProgress(0)
+      if (!mountedRef.current) return
+
+      setError(
+        getSubmissionError(submitError)
+      )
     } finally {
-      setIsSubmitting(false)
+      submittingRef.current = false
+
+      if (mountedRef.current) {
+        setIsSubmitting(false)
+      }
     }
+  }
+
+  const viewResults = () => {
+    if (!hasValidReport) return
+
+    navigate(
+      `/results?report_id=${encodeURIComponent(
+        String(job.report_id).trim()
+      )}`
+    )
   }
 
   return (
@@ -218,10 +633,17 @@ export default function Analysis() {
 
       {/* Page heading */}
       <div>
-        <div className="eyebrow mb-2">Assessment workspace / New scan</div>
-        <h1 className="page-title">Analyze an AI Agent</h1>
+        <div className="eyebrow mb-2">
+          Assessment workspace / New scan
+        </div>
+
+        <h1 className="page-title">
+          Analyze an AI Agent
+        </h1>
+
         <p className="muted mt-1">
-          Submit an agent project for security assessment and attack path analysis.
+          Submit Python agent source code for security assessment
+          and attack path analysis.
         </p>
       </div>
 
@@ -232,11 +654,15 @@ export default function Analysis() {
 
           <div className="flex items-center justify-between border-b border-line px-5 py-4 md:px-6">
             <div>
-              <h2 className="font-semibold text-white">Source code</h2>
+              <h2 className="font-semibold text-white">
+                Source code
+              </h2>
+
               <p className="muted mt-1 text-xs">
-                Upload a project file or paste code directly.
+                Upload a Python file or paste code directly.
               </p>
             </div>
+
             <div className="rounded-lg border border-accent/20 bg-accent/10 p-2 text-accent">
               <FileCode2 size={19} />
             </div>
@@ -244,251 +670,286 @@ export default function Analysis() {
 
           <div className="p-5 md:p-6">
 
+            {/* Active job notice */}
+            {hasActiveJob && (
+              <div className="mb-5 flex items-start gap-2 rounded-lg border border-sky-400/20 bg-sky-400/[.05] p-3 text-xs leading-5 text-sky-200">
+                <Clock size={15} className="mt-0.5 shrink-0" />
+
+                <div>
+                  <div className="font-semibold">
+                    Existing analysis job
+                  </div>
+
+                  <p className="mt-1 text-sky-100/70">
+                    Finish or stop monitoring the existing job before
+                    submitting another analysis. Refreshing this page
+                    does not cancel the backend job.
+                  </p>
+                </div>
+              </div>
+            )}
+
             {/* Input mode */}
             <div className="mb-5 flex gap-2 rounded-lg bg-ink p-1">
+
               <button
                 type="button"
-                onClick={() => { setMode('upload'); setError('') }}
-                className={`flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2.5 text-sm font-medium transition ${mode === 'upload'
+                disabled={formLocked}
+                aria-pressed={mode === 'upload'}
+                onClick={() => changeMode('upload')}
+                className={`flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-60 ${mode === 'upload'
                     ? 'bg-white/[.08] text-white shadow-sm'
                     : 'text-slate-500 hover:text-slate-300'
                   }`}
               >
                 <UploadCloud size={15} />
-                Upload project
+                Upload file
               </button>
 
               <button
                 type="button"
-                onClick={() => { setMode('paste'); setError('') }}
-                className={`flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2.5 text-sm font-medium transition ${mode === 'paste'
+                disabled={formLocked}
+                aria-pressed={mode === 'paste'}
+                onClick={() => changeMode('paste')}
+                className={`flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-60 ${mode === 'paste'
                     ? 'bg-white/[.08] text-white shadow-sm'
                     : 'text-slate-500 hover:text-slate-300'
                   }`}
               >
                 <Code2 size={15} />
-                Paste source code
+                Paste code
               </button>
             </div>
 
-            {/* File upload */}
-            {mode === 'upload' ? (
-              <div
-                onDragOver={event => {
-                  event.preventDefault()
-                  setIsDragging(true)
-                }}
-                onDragLeave={() => setIsDragging(false)}
-                onDrop={handleDrop}
-                onClick={() => fileInputRef.current?.click()}
-                onKeyDown={event => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    fileInputRef.current?.click()
-                  }
-                }}
-                role="button"
-                tabIndex={0}
-                className={`flex min-h-64 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-5 py-8 text-center transition ${isDragging
-                    ? 'border-accent bg-accent/[.08]'
-                    : 'border-slate-600 bg-ink/70 hover:border-accent/60 hover:bg-accent/[.025]'
-                  }`}
-              >
+            {/* Upload mode */}
+            {mode === 'upload' && (
+              <div>
                 <input
                   ref={fileInputRef}
                   type="file"
-                  className="hidden"
                   accept=".py"
-                  onChange={event => validateFile(event.target.files?.[0])}
-                  onClick={event => event.stopPropagation()}
+                  disabled={formLocked}
+                  className="hidden"
+                  onChange={event => {
+                    validateFile(event.target.files?.[0])
+                    event.target.value = ''
+                  }}
                 />
 
-                <span className="mb-4 rounded-2xl border border-line bg-white/[.04] p-4 text-accent">
-                  <UploadCloud size={27} />
-                </span>
+                <button
+                  type="button"
+                  disabled={formLocked}
+                  onDragOver={event => {
+                    event.preventDefault()
 
-                <span className="text-sm font-semibold text-slate-200">
-                  {isDragging ? 'Drop your file to add it' : 'Choose a file or drag it here'}
-                </span>
+                    if (!formLocked) {
+                      setIsDragging(true)
+                    }
+                  }}
+                  onDragLeave={() => setIsDragging(false)}
+                  onDrop={handleDrop}
+                  onClick={() => fileInputRef.current?.click()}
+                  className={`w-full rounded-xl border-2 border-dashed p-8 text-center transition disabled:cursor-not-allowed disabled:opacity-60 ${isDragging
+                      ? 'border-accent bg-accent/[.06]'
+                      : 'border-line bg-ink/40 hover:border-slate-500 hover:bg-white/[.025]'
+                    }`}
+                >
+                  <span className="mx-auto grid h-12 w-12 place-items-center rounded-xl border border-line bg-panel text-accent">
+                    <UploadCloud size={22} />
+                  </span>
 
-                <span className="mt-2 text-xs text-slate-500">
-                  Python (.py) files only
-                </span>
+                  <span className="mt-4 block text-sm font-semibold text-slate-200">
+                    Drop your Python file here
+                  </span>
 
-                <span className="mt-1 text-[11px] text-slate-600">
-                  Maximum source length: 100,000 characters
-                </span>
+                  <span className="mt-2 block text-xs text-slate-500">
+                    or click to browse your files
+                  </span>
+
+                  <span className="mt-4 flex flex-wrap justify-center gap-2">
+                    <span className="rounded-md border border-line px-2.5 py-1 text-[10px] text-slate-500">
+                      .py files
+                    </span>
+
+                    <span className="rounded-md border border-line px-2.5 py-1 text-[10px] text-slate-500">
+                      Max 400 KB
+                    </span>
+
+                    <span className="rounded-md border border-line px-2.5 py-1 text-[10px] text-slate-500">
+                      Max 100,000 characters
+                    </span>
+                  </span>
+                </button>
 
                 {file && (
-                  <div
-                    className="mt-5 flex w-full max-w-sm items-center gap-3 rounded-lg border border-accent/20 bg-accent/[.06] p-3 text-left"
-                    onClick={event => event.stopPropagation()}
-                  >
-                    {file.name.toLowerCase().endsWith('.zip')
-                      ? <FileArchive className="shrink-0 text-accent" size={20} />
-                      : <FileCode2 className="shrink-0 text-accent" size={20} />
-                    }
+                  <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-accent/20 bg-accent/[.045] p-3">
 
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-xs font-medium text-slate-200">
-                        {file.name}
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="rounded-lg bg-accent/10 p-2 text-accent">
+                        <FileCode2 size={17} />
                       </div>
-                      <div className="mt-1 text-[11px] text-slate-500">
-                        {(file.size / 1024).toFixed(1)} KB selected
+
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-medium text-slate-200">
+                          {file.name}
+                        </div>
+
+                        <div className="mt-1 text-[10px] text-slate-500">
+                          {(file.size / 1024).toFixed(1)} KiB - Python source
+                        </div>
                       </div>
                     </div>
 
                     <button
                       type="button"
-                      aria-label="Remove selected file"
+                      disabled={formLocked}
                       onClick={() => {
                         setFile(null)
-                        if (fileInputRef.current) fileInputRef.current.value = ''
+                        setError('')
+
+                        if (fileInputRef.current) {
+                          fileInputRef.current.value = ''
+                        }
                       }}
-                      className="rounded-md p-1 text-slate-500 hover:bg-white/10 hover:text-white"
+                      className="rounded-md p-2 text-slate-500 transition hover:bg-white/[.06] hover:text-rose-300 disabled:cursor-not-allowed disabled:opacity-50"
+                      aria-label="Remove selected file"
                     >
-                      <X size={16} />
+                      <X size={15} />
                     </button>
                   </div>
                 )}
               </div>
-            ) : (
-              /* Source code editor */
+            )}
+
+            {/* Paste mode */}
+            {mode === 'paste' && (
               <div>
                 <div className="mb-2 flex items-center justify-between">
-                  <label htmlFor="source-code" className="text-xs font-medium text-slate-300">
-                    Source code input
+
+                  <label
+                    htmlFor="analysis-source-code"
+                    className="text-xs font-medium text-slate-300"
+                  >
+                    Source code
                   </label>
-                  <span className="text-[11px] text-slate-600">
-                    {code.length.toLocaleString()} characters
+
+                  <span className="text-[10px] text-slate-500">
+                    {code.length.toLocaleString()} / 100,000 characters
                   </span>
                 </div>
 
                 <textarea
-                  id="source-code"
-                  className="field min-h-64 resize-y font-mono text-xs leading-6"
-                  placeholder={'# Paste your AI agent source code here\n\nfrom your_agent import Agent\n\nagent = Agent(...)'}
-                  value={code} maxLength={100000}
-                  onChange={event => setCode(event.target.value)}
-                  spellCheck="false"
+                  id="analysis-source-code"
+                  value={code}
+                  disabled={formLocked}
+                  onChange={event => {
+                    setCode(event.target.value)
+                    setError('')
+                  }}
+                  placeholder="# Paste your Python AI agent source code here..."
+                  spellCheck={false}
+                  className="field min-h-[280px] resize-y font-mono text-xs leading-6 disabled:cursor-not-allowed disabled:opacity-60"
+                  maxLength={MAX_SOURCE_LENGTH}
                 />
+
+                <div className="mt-2 flex items-center gap-2 text-[10px] text-slate-500">
+                  <CircleHelp size={12} />
+                  Only Python source code is currently supported.
+                </div>
               </div>
             )}
 
-            {/* Language selection */}
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <div>
-                <label htmlFor="language" className="mb-2 block text-xs font-medium text-slate-300">
-                  Programming language
-                </label>
+            {/* Assessment checks */}
+            <div className="mt-6">
 
-                <div className="relative">
-                  <select
-                    id="language"
-                    value={language}
-                    onChange={event => setLanguage(event.target.value)}
-                    className="field appearance-none pr-9"
-                  >
+              <div className="mb-3">
+                <h3 className="text-sm font-semibold text-slate-200">
+                  Assessment checks
+                </h3>
 
-                    <option value="python">Python</option>
-
-
-
-
-                  </select>
-                  <ChevronDown size={15} className="pointer-events-none absolute right-3 top-3 text-slate-500" />
-                </div>
-              </div>
-
-              <div className="flex items-end">
-                <div className="flex w-full items-start gap-2 rounded-lg border border-line bg-ink/60 p-3 text-[11px] leading-5 text-slate-500">
-                  <CircleHelp size={14} className="mt-0.5 shrink-0 text-slate-400" />
-                  Do not submit production secrets or live credentials.
-                </div>
-              </div>
-            </div>
-
-            {/* Assessment configuration */}
-            <div className="mt-6 border-t border-line pt-5">
-              <div className="mb-3 flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-200">
-                    Assessment checks
-                  </h3>
-                  <p className="mt-1 text-xs text-slate-500">
-                    All available security checks are included automatically.
-                  </p>
-                </div>
-
-
+                <p className="mt-1 text-xs text-slate-500">
+                  All available security checks are included automatically.
+                  Individual checks cannot currently be selected.
+                </p>
               </div>
 
               <div className="grid gap-2 sm:grid-cols-2">
-                {assessmentOptions.map(option => {
-                  const checked = selectedChecks.includes(option.id)
+                {assessmentOptions.map(option => (
+                  <div
+                    key={option.id}
+                    className="flex items-start gap-3 rounded-lg border border-accent/25 bg-accent/[.045] p-3 text-left"
+                  >
+                    <span className="mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded border border-accent bg-accent text-slate-950">
+                      <Check size={11} strokeWidth={3} />
+                    </span>
 
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      disabled
-                      className={`flex items-start gap-3 rounded-lg border p-3 text-left transition ${checked
-                          ? 'border-accent/25 bg-accent/[.045]'
-                          : 'border-line bg-ink/40 hover:bg-white/[.025]'
-                        }`}
-                    >
-                      <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded border ${checked
-                          ? 'border-accent bg-accent text-slate-950'
-                          : 'border-slate-600 text-transparent'
-                        }`}>
-                        {checked && <Check size={11} strokeWidth={3} />}
-                      </span>
+                    <div>
+                      <div className="text-xs font-medium text-slate-200">
+                        {option.label}
+                      </div>
 
-                      <span>
-                        <span className="block text-xs font-medium text-slate-200">
-                          {option.label}
-                        </span>
-                        <span className="mt-1 block text-[11px] leading-4 text-slate-500">
-                          {option.description}
-                        </span>
-                      </span>
-                    </button>
-                  )
-                })}
+                      <div className="mt-1 text-[11px] leading-4 text-slate-500">
+                        {option.description}
+                      </div>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
 
-            {/* Error message */}
+            {/* Submission error */}
             {error && (
               <div
                 role="alert"
                 className="mt-5 flex items-start gap-2 rounded-lg border border-rose-400/20 bg-rose-400/[.06] p-3 text-xs leading-5 text-rose-200"
               >
                 <AlertCircle size={15} className="mt-0.5 shrink-0" />
-                {error}
+                <div>{error}</div>
+              </div>
+            )}
+
+            {/* Storage or monitoring notice */}
+            {storageWarning && (
+              <div
+                role="status"
+                className="mt-5 flex items-start gap-2 rounded-lg border border-amber-400/20 bg-amber-400/[.06] p-3 text-xs leading-5 text-amber-200"
+              >
+                <AlertCircle size={15} className="mt-0.5 shrink-0" />
+                <div>{storageWarning}</div>
               </div>
             )}
 
             {/* Submit */}
             <div className="mt-6 flex flex-col justify-between gap-3 border-t border-line pt-5 sm:flex-row sm:items-center">
+
               <div className="flex items-start gap-2 text-[11px] leading-5 text-slate-500">
                 <ShieldCheck size={15} className="mt-0.5 shrink-0 text-accent" />
-                {USE_MOCK_DATA
-                  ? 'Demo mode: no source code is sent to a backend.'
-                  : 'Source code will be sent to the configured AgentXRay API.'
-                }
+
+                <span>
+                  {USE_MOCK_DATA
+                    ? 'Demo mode: no source code is sent to a backend.'
+                    : 'Source code will be sent to the configured AgentXRay API.'
+                  }
+                </span>
               </div>
 
               <button
                 type="button"
                 onClick={startAnalysis}
-                disabled={!canStart || selectedChecks.length === 0 || isSubmitting || isRunning}
+                disabled={!canStart || formLocked}
                 className="primary-btn min-w-44"
               >
                 {isSubmitting
                   ? <LoaderCircle size={15} className="animate-spin" />
                   : <Play size={15} />
                 }
-                {isSubmitting ? 'Submitting...' : isRunning ? 'Analysis running...' : 'Start Analysis'}
+
+                {isSubmitting
+                  ? 'Submitting...'
+                  : hasActiveJob
+                    ? 'Existing analysis job'
+                    : 'Start Analysis'
+                }
               </button>
             </div>
           </div>
@@ -496,22 +957,44 @@ export default function Analysis() {
 
         {/* Workflow information */}
         <aside className="space-y-4">
+
           <section className="surface p-5">
-            <div className="eyebrow mb-3">Workflow</div>
+            <div className="eyebrow mb-3">
+              Workflow
+            </div>
 
             <div className="space-y-4">
               {[
-                ['01', 'Submit source code', 'Upload a supported file or paste code.'],
-                ['02', 'Security assessment', 'The analysis worker performs all available security checks.'],
-                ['03', 'Review report', 'Explore findings, risk levels, and attack paths.'],
+                [
+                  '01',
+                  'Submit source code',
+                  'Upload a supported file or paste code.',
+                ],
+                [
+                  '02',
+                  'Security assessment',
+                  'The analysis worker performs all available security checks.',
+                ],
+                [
+                  '03',
+                  'Review report',
+                  'Explore findings, risk levels, and attack paths.',
+                ],
               ].map(([number, title, description]) => (
                 <div key={number} className="flex gap-3">
+
                   <div className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-line bg-ink text-[10px] font-semibold text-accent">
                     {number}
                   </div>
+
                   <div>
-                    <div className="text-xs font-semibold text-slate-200">{title}</div>
-                    <p className="mt-1 text-[11px] leading-5 text-slate-500">{description}</p>
+                    <div className="text-xs font-semibold text-slate-200">
+                      {title}
+                    </div>
+
+                    <p className="mt-1 text-[11px] leading-5 text-slate-500">
+                      {description}
+                    </p>
                   </div>
                 </div>
               ))}
@@ -523,103 +1006,337 @@ export default function Analysis() {
               <FileUp size={14} className="text-slate-400" />
               Supported input
             </div>
+
             <p className="mt-2 text-[11px] leading-5 text-slate-500">
               Single Python (.py) source files.
               Multi-file projects are not currently supported.
             </p>
           </section>
+
+          <section className="rounded-xl border border-line/70 bg-white/[.02] p-4">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-300">
+              <RefreshCw size={14} className="text-slate-400" />
+              Analysis monitoring
+            </div>
+
+            <p className="mt-2 text-[11px] leading-5 text-slate-500">
+              Temporary connection failures do not mark an analysis
+              as failed. The interface retries eligible status requests
+              automatically.
+            </p>
+
+            <p className="mt-2 text-[11px] leading-5 text-slate-500">
+              Only the analysis job ID is saved in session storage
+              for monitoring recovery. Source code is not saved there.
+            </p>
+          </section>
         </aside>
       </div>
 
+      {/* Submission status */}
+      {isSubmitting && (
+        <section
+          className="surface flex items-start gap-3 p-5"
+          aria-live="polite"
+        >
+          <LoaderCircle
+            size={20}
+            className="mt-0.5 shrink-0 animate-spin text-sky-300"
+          />
+
+          <div>
+            <div className="text-sm font-semibold text-white">
+              Submitting analysis request
+            </div>
+
+            <p className="mt-1 text-xs leading-5 text-slate-400">
+              Waiting for the server to acknowledge the request.
+              The request will not be automatically resubmitted.
+            </p>
+          </div>
+        </section>
+      )}
+
       {/* Analysis status */}
       {job && (
-        <section className="surface p-5 md:p-6" aria-live="polite">
+        <section
+          className="surface p-5 md:p-6"
+          aria-live="polite"
+        >
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
-            <div className="flex items-start gap-3">
-              <div className={`rounded-lg p-2 ${isComplete
+
+            <div className="flex min-w-0 items-start gap-3">
+
+              <div className={`shrink-0 rounded-lg p-2 ${isComplete
                   ? 'bg-accent/10 text-accent'
                   : isFailed
                     ? 'bg-rose-400/10 text-rose-300'
-                    : 'bg-sky-400/10 text-sky-300'
+                    : isMonitoringPaused || isReconnecting
+                      ? 'bg-amber-400/10 text-amber-300'
+                      : 'bg-sky-400/10 text-sky-300'
                 }`}>
                 {isComplete
                   ? <CheckCircle2 size={20} />
                   : isFailed
                     ? <AlertCircle size={20} />
-                    : <LoaderCircle size={20} className="animate-spin" />
+                    : isMonitoringPaused
+                      ? <AlertCircle size={20} />
+                      : isReconnecting
+                        ? <WifiOff size={20} />
+                        : <LoaderCircle size={20} className="animate-spin" />
                 }
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <div className="text-sm font-semibold text-white">
-                  {statusLabels[status] || 'Analysis queued'}
+                  {statusLabels[status]}
                 </div>
-                <div className="mt-1 text-xs text-slate-500">
-                  Job ID: <span className="font-mono text-slate-400">{job.job_id}</span>
+
+                <div className="mt-1 break-all text-xs text-slate-500">
+                  Job ID:{' '}
+                  <span className="font-mono text-slate-400">
+                    {job.job_id}
+                  </span>
                 </div>
-                <p className="mt-2 text-xs text-slate-400">
-                  {job.error_message || job.message || statusLabels[status]}
+
+                <p className="mt-2 text-xs leading-5 text-slate-400">
+                  {getJobMessage(job, status)}
                 </p>
               </div>
             </div>
 
-            <span className={`w-fit rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide ${isComplete
-                ? 'border-accent/20 bg-accent/10 text-accent'
-                : isFailed
-                  ? 'border-rose-400/20 bg-rose-400/10 text-rose-300'
-                  : 'border-sky-400/20 bg-sky-400/10 text-sky-300'
-              }`}>
-              {status}
-            </span>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+
+              <span className={`w-fit rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide ${isComplete
+                  ? 'border-accent/20 bg-accent/10 text-accent'
+                  : isFailed
+                    ? 'border-rose-400/20 bg-rose-400/10 text-rose-300'
+                    : status === 'unknown'
+                      ? 'border-slate-400/20 bg-slate-400/10 text-slate-300'
+                      : 'border-sky-400/20 bg-sky-400/10 text-sky-300'
+                }`}>
+                {status}
+              </span>
+
+              {isReconnecting && (
+                <span className="rounded-full border border-amber-400/20 bg-amber-400/10 px-2.5 py-1 text-[10px] font-semibold text-amber-300">
+                  Reconnecting
+                </span>
+              )}
+
+              {isMonitoringPaused && (
+                <span className="rounded-full border border-amber-400/20 bg-amber-400/10 px-2.5 py-1 text-[10px] font-semibold text-amber-300">
+                  Monitoring paused
+                </span>
+              )}
+            </div>
           </div>
 
-          {USE_MOCK_DATA && !isFailed && (
-            <div className="mt-5">
-              <div className="mb-2 flex items-center justify-between text-[11px]">
-                <span className="text-slate-500">Assessment progress</span>
-                <span className="font-mono text-slate-300">{progress}%</span>
-              </div>
+          {/* Verified timestamps */}
+          {(job.created_at || job.started_at || job.completed_at) && (
+            <div className="mt-5 grid gap-4 rounded-lg border border-line bg-ink/30 p-3 sm:grid-cols-3">
 
-              <div className="h-2 overflow-hidden rounded-full bg-ink">
-                <div
-                  className="h-full rounded-full bg-accent transition-all duration-700"
-                  style={{ width: `${progress}%` }}
-                />
+              <JobTimestamp
+                label="Created"
+                value={job.created_at}
+              />
+
+              <JobTimestamp
+                label="Started"
+                value={job.started_at}
+              />
+
+              <JobTimestamp
+                label="Finished"
+                value={job.completed_at}
+              />
+            </div>
+          )}
+
+          {lastCheckedAt !== null && (
+            <div className="mt-3 text-[11px] text-slate-500">
+              Last verified status check:{' '}
+              {new Date(lastCheckedAt).toLocaleTimeString()}
+            </div>
+          )}
+
+          {/* Initial or recovered status check */}
+          {isCheckingStatus && (
+            <div className="mt-4 flex items-center gap-2 text-xs text-sky-300">
+              <LoaderCircle size={14} className="animate-spin" />
+              Checking analysis status...
+            </div>
+          )}
+
+          {/* Temporary polling failure */}
+          {isReconnecting && (
+            <div
+              className="mt-4 flex items-start gap-2 rounded-lg border border-amber-400/20 bg-amber-400/[.06] p-3 text-xs leading-5 text-amber-200"
+              role="status"
+            >
+              <WifiOff size={16} className="mt-0.5 shrink-0" />
+
+              <div>
+                <div className="font-semibold">
+                  Connection temporarily unavailable
+                </div>
+
+                <p className="mt-1 text-amber-100/80">
+                  {monitoring.message}
+                </p>
+
+                {monitoring.retryDelayMs !== null && (
+                  <p className="mt-1 text-amber-100/80">
+                    Scheduled retry delay:{' '}
+                    {Math.ceil(monitoring.retryDelayMs / 1000).toLocaleString()}{' '}
+                    seconds.
+                  </p>
+                )}
+
+                <p className="mt-2 text-amber-100/70">
+                  The displayed job status is the last verified status.
+                  The backend analysis may still be running.
+                  A connection failure does not establish an analysis failure.
+                </p>
               </div>
             </div>
           )}
 
-          {isComplete && (
+          {/* Non-retryable polling failure */}
+          {isMonitoringPaused && (
+            <div
+              className="mt-4 rounded-lg border border-amber-400/20 bg-amber-400/[.06] p-4 text-xs leading-5 text-amber-200"
+              role="status"
+            >
+              <div className="flex items-start gap-2">
+                <AlertCircle size={16} className="mt-0.5 shrink-0" />
+
+                <div>
+                  <div className="font-semibold">
+                    Automatic monitoring paused
+                  </div>
+
+                  <p className="mt-1 text-amber-100/80">
+                    {monitoring.message}
+                  </p>
+
+                  <p className="mt-2 text-amber-100/70">
+                    The analysis outcome is not currently verified.
+                    Stopping monitoring does not cancel the backend job.
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={retryMonitoring}
+                  className="secondary-btn"
+                >
+                  <RefreshCw size={14} />
+                  Retry status check
+                </button>
+
+                <button
+                  type="button"
+                  onClick={stopMonitoring}
+                  className="secondary-btn"
+                >
+                  Stop monitoring
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Active analysis notice */}
+          {hasActiveJob &&
+            !isReconnecting &&
+            !isMonitoringPaused &&
+            !isCheckingStatus && (
+              <div className="mt-5 rounded-lg border border-sky-400/20 bg-sky-400/[.045] p-3 text-xs leading-5 text-slate-400">
+
+                <div className="flex items-center gap-2 font-medium text-sky-300">
+                  <LoaderCircle size={14} className="animate-spin" />
+                  Monitoring analysis job
+                </div>
+
+                <p className="mt-2">
+                  The server does not currently provide a verified
+                  percentage of assessment progress. This page displays
+                  the actual reported job status instead.
+                </p>
+              </div>
+            )}
+
+          {/* Completed job with valid report */}
+          {hasValidReport && (
             <div className="mt-5 flex flex-col justify-between gap-3 rounded-lg border border-accent/20 bg-accent/[.045] p-4 sm:flex-row sm:items-center">
+
               <div>
                 <div className="text-xs font-semibold text-slate-200">
                   Assessment finished
                 </div>
-                <p className="mt-1 text-[11px] text-slate-500">
+
+                <p className="mt-1 text-[11px] leading-5 text-slate-500">
                   The security assessment report is ready to review.
+                  Review its coverage and validation limitations before
+                  interpreting the findings.
                 </p>
+
+                <div className="mt-2 text-[11px] text-slate-400">
+                  Report ID: {job.report_id}
+                </div>
               </div>
 
               <button
                 type="button"
-                onClick={() => navigate(
-                  `/results${job.report_id ? `?report_id=${encodeURIComponent(job.report_id)}` : ''}`
-                )}
-                className="primary-btn"
+                onClick={viewResults}
+                className="primary-btn shrink-0"
               >
                 View results <ArrowRight size={15} />
               </button>
             </div>
           )}
 
-          {isFailed && (
-            <button
-              type="button"
-              onClick={() => { setJob(null); setProgress(0) }}
-              className="secondary-btn mt-4"
+          {/* Completed job without valid report */}
+          {isComplete && !hasValidReport && (
+            <div
+              className="mt-5 flex items-start gap-2 rounded-lg border border-amber-400/20 bg-amber-400/[.06] p-4 text-xs leading-5 text-amber-200"
+              role="alert"
             >
-              Try again
-            </button>
+              <AlertCircle size={16} className="mt-0.5 shrink-0" />
+
+              <div>
+                <div className="font-semibold">
+                  Report reference unavailable
+                </div>
+
+                <p className="mt-1 text-amber-100/80">
+                  The server reported that this job completed, but did
+                  not provide a valid report ID. Opening results has
+                  been disabled to prevent displaying an unrelated report.
+                </p>
+
+                <p className="mt-2 text-amber-100/70">
+                  Refresh this page to check the saved job again, or
+                  contact the backend administrator if the problem persists.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Terminal job actions */}
+          {(isComplete || isFailed) && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={resetJob}
+                className="secondary-btn"
+              >
+                {isFailed ? 'Try again' : 'Clear completed job'}
+              </button>
+            </div>
           )}
         </section>
       )}

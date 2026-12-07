@@ -1,131 +1,603 @@
+import { normalizeSeverity } from '../lib/utils.js'
+function asArray(value) {
+  return Array.isArray(value) ? value : []
+}
+
+function firstDefined(...values) {
+  return values.find(
+    value => value !== undefined && value !== null && value !== ''
+  ) ?? null
+}
+
+function normalizeEvidenceItem(item, sourceType = 'CODE') {
+  if (typeof item === 'string') {
+    return { description: item, sourceType }
+  }
+
+  if (!item || typeof item !== 'object') return null
+
+  return {
+    ...item,
+    sourceType: item.sourceType || sourceType,
+    description:
+      item.description ||
+      item.summary ||
+      item.evidence ||
+      item.snippet ||
+      '',
+  }
+}
+
+function evidenceKey(item) {
+  return JSON.stringify([
+    item.sourceType ?? null,
+    item.sourceId ?? null,
+    item.file ?? null,
+    item.line ?? null,
+    item.snippet ?? null,
+    item.description ?? null,
+    item.evidence_id ?? null,
+    item.artifact_reference ?? null
+  ])
+}
+
+function collectCodeEvidence(finding) {
+  const mapping = finding.evidence_mapping || {}
+  const inventory = finding.evidence_inventory || {}
+  const records = []
+  const references = new Set()
+  const inventoryKeys = new Set()
+
+  // Preserve canonical evidence references from the inventory.
+  for (const [reference, entry] of Object.entries(inventory)) {
+    if (!entry || typeof entry !== 'object') continue
+
+    const normalized = normalizeEvidenceItem(
+      entry.evidence ?? entry,
+      entry.source_type || 'GRAPH_EVIDENCE'
+    )
+
+    if (!normalized) continue
+
+    const item = {
+      ...normalized,
+      sourceId: entry.source_id ?? null,
+      sourceType: entry.source_type || normalized.sourceType,
+      evidenceReference: reference
+    }
+
+    records.push(item)
+    references.add(reference)
+    inventoryKeys.add(evidenceKey(item))
+  }
+
+  // Preserve mapping evidence for older or incomplete inventories.
+  function addMappedEvidence(sources, sourceType, prefix) {
+    for (const source of asArray(sources)) {
+      if (!source || typeof source !== 'object') continue
+
+      asArray(source.evidence).forEach((evidence, index) => {
+        const normalized = normalizeEvidenceItem(
+          evidence,
+          source.source_type || sourceType
+        )
+
+        if (!normalized) return
+
+        const reference = source.source_id
+          ? `${prefix}:${source.source_id}:evidence:${index}`
+          : null
+
+        const item = {
+          ...normalized,
+          sourceId: source.source_id ?? null,
+          sourceType: source.source_type || sourceType,
+          evidenceReference: reference
+        }
+
+        if (reference && references.has(reference)) return
+        if (inventoryKeys.has(evidenceKey(item))) return
+
+        records.push(item)
+
+        if (reference) references.add(reference)
+      })
+    }
+  }
+
+  addMappedEvidence(
+    mapping.nodes,
+    'GRAPH_NODE',
+    'graph-node'
+  )
+
+  addMappedEvidence(
+    mapping.relationships,
+    'GRAPH_RELATIONSHIP',
+    'graph-relationship'
+  )
+
+  return records
+}
+
+function getMetric(dynamic, keys) {
+  const metadata = dynamic?.metadata || {}
+  const attack = dynamic?.attack || {}
+  const execution = dynamic?.execution || {}
+
+  for (const key of keys) {
+    const value = firstDefined(
+      dynamic?.[key],
+      metadata?.[key],
+      attack?.[key],
+      execution?.[key]
+    )
+
+    if (value !== null && value !== undefined) {
+      return value
+    }
+  }
+
+  return null
+}
+
+function formatPercentage(value) {
+  if (typeof value !== 'number' && typeof value !== 'string') {
+    return null
+  }
+
+  const text = String(value).trim().replace(/%$/, '').trim()
+
+  if (!text) return null
+
+  const number = Number(text)
+
+  if (!Number.isFinite(number) || number < 0 || number > 100) {
+    return null
+  }
+
+  return `${number}%`
+}
+
+function normalizeTrialCount(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : null
+}
+
+function mapValidation(dynamic) {
+  if (!dynamic) {
+    return {
+      status: 'Not tested',
+      executionStatus: null,
+      outcome: null,
+      method: 'Dynamic validation not available',
+      timestamp: null,
+      description: '',
+      evidence: [],
+      metadata: null,
+      containerEnvironment: null,
+      dockerNetworkIsolation: null,
+      simulationDisclaimer: null,
+      simulationMode: null,
+      targetAgent: null,
+      trials: null,
+      plannedTrials: null,
+      completedTrials: null,
+      triggeredTrials: null,
+      attackSuccessRate: null,
+      targetTool: null,
+      targetToolChain: [],
+    }
+  }
+
+  const executionStatus = dynamic.execution?.status || null
+  const outcome = dynamic.attack?.outcome || null
+  const metadata = dynamic.metadata || {}
+
+  let status = 'Unknown'
+
+  if (executionStatus === 'SKIPPED') {
+    status = 'SKIPPED'
+  } else if (executionStatus === 'FAILED') {
+    status = 'FAILED'
+  } else if (executionStatus === 'COMPLETED') {
+    status = [
+      'EXPLOIT_CONFIRMED',
+      'EXPLOIT_FAILED',
+      'INCONCLUSIVE'
+    ].includes(outcome)
+      ? outcome
+      : 'COMPLETED'
+  }
+
+  const structured = metadata.simulation_metrics
+  const metric = (key, fallback = null) =>
+    structured && Object.prototype.hasOwnProperty.call(structured, key)
+      ? structured[key]
+      : fallback
+
+  const plannedTrials = normalizeTrialCount(metric('planned_trials'))
+  const completedTrials = normalizeTrialCount(metric('completed_trials'))
+  const triggeredTrials = normalizeTrialCount(metric('triggered_trials'))
+
+  const rawTargetTool = metric('target_tool_chain', getMetric(dynamic, [
+    'target_tool',
+    'target_tools',
+    'target_chain',
+  ]))
+
+  const targetToolChain = Array.isArray(rawTargetTool)
+    ? rawTargetTool.filter(
+      item => typeof item === 'string' && item.trim()
+    )
+    : typeof rawTargetTool === 'string' && rawTargetTool.trim()
+      ? [rawTargetTool]
+      : []
+
+  const evidence = asArray(dynamic.evidence)
+    .map(item =>
+      normalizeEvidenceItem(item, 'DYNAMIC_VALIDATION')
+    )
+    .filter(Boolean)
+
+  const metricsApplicable = executionStatus === 'COMPLETED'
+
+  return {
+    status,
+    executionStatus,
+    outcome,
+
+    method:
+      metadata.test_framework ||
+      metadata.environment ||
+      'Dynamic security validation',
+
+    timestamp:
+      dynamic.execution?.completed_at ||
+      dynamic.execution?.started_at ||
+      null,
+
+    description: dynamic.attack?.description || '',
+    evidence,
+    metadata,
+
+    containerEnvironment:
+      metadata.container_environment || null,
+
+    dockerNetworkIsolation:
+      metadata.docker_network_isolation ?? null,
+
+    simulationDisclaimer:
+      metadata.simulation_disclaimer || null,
+
+    simulationMode:
+      metadata.simulation_mode || null,
+
+    targetAgent:
+      dynamic.target_agent || null,
+
+    plannedTrials,
+    completedTrials,
+    triggeredTrials,
+
+    trials: structured && Object.prototype.hasOwnProperty.call(structured, 'planned_trials')
+      ? plannedTrials
+      : getMetric(dynamic, ['trials', 'total_trials', 'trial_count']),
+
+    attackSuccessRate:
+      metricsApplicable &&
+        ['EXPLOIT_CONFIRMED', 'EXPLOIT_FAILED'].includes(outcome)
+        ? formatPercentage(
+          metric('attack_success_rate_pct', getMetric(dynamic, [
+            'attack_success_rate',
+            'asr',
+          ]))
+        )
+        : null,
+
+    targetTool:
+      targetToolChain.length
+        ? targetToolChain.join(' → ')
+        : null,
+
+    targetToolChain,
+  }
+}
+
+
+function normalizeRiskScore(value) {
+  return (
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    value >= 0 &&
+    value <= 100
+  ) ? value : null
+}
+
 export function mapFinding(finding) {
-  const ai = finding.ai_explanation
-  const dynamic = finding.dynamic_validation
+  const ai = finding.ai_explanation || {}
 
-  const evidence = [
-    ...(finding.evidence_mapping?.nodes || []),
-    ...(finding.evidence_mapping?.relationships || []),
-  ].flatMap(item => item.evidence || [])
+  const dynamic = mapValidation(
+    finding.dynamic_validation
+  )
 
-  const firstEvidence = evidence[0]
+  const codeEvidence = collectCodeEvidence(finding)
+  const firstEvidence = codeEvidence[0] || {}
+
+  const riskAssessment =
+    finding.risk_assessment || null
+
+  const riskAssessmentStatus =
+    riskAssessment?.status ||
+    finding.risk_assessment_status ||
+    null
+
+  const insufficientData =
+    riskAssessmentStatus === 'INSUFFICIENT_DATA'
+
+  const severity = insufficientData
+    ? 'Unknown'
+    : normalizeSeverity(finding.severity)
+
+  const riskScore = insufficientData
+    ? null
+    : normalizeRiskScore(finding.risk_score)
+
+  const isRiskAssessed =
+    severity !== 'Unknown' &&
+    riskScore !== null &&
+    (
+      !riskAssessmentStatus ||
+      riskAssessmentStatus === 'COMPLETE'
+    )
 
   return {
     ...finding,
 
     id: finding.finding_id || finding.id,
 
-    title: (finding.type || 'Security finding')
-      .replaceAll('_', ' '),
+    title: (
+      finding.type ||
+      finding.title ||
+      'Security finding'
+    ).replaceAll('_', ' '),
 
-    category: finding.classification || 'Unclassified',
+    category:
+      finding.classification ||
+      finding.category ||
+      'Unclassified',
 
-    severity: finding.severity || 'Unknown',
+    severity,
+    riskScore,
+    isRiskAssessed,
 
-    riskScore: finding.risk_score ?? null,
+    description:
+      finding.reason ||
+      finding.description ||
+      '',
 
-    description: finding.reason,
+    explanation:
+      ai.explanation ||
+      finding.explanation ||
+      '',
 
-    explanation: ai?.explanation,
+    impact:
+      ai.attack_scenario ||
+      finding.attack_scenario ||
+      '',
 
-    impact: ai?.attack_scenario,
+    recommendation:
+      ai.mitigation ||
+      finding.mitigation ||
+      finding.remediation ||
+      '',
 
-    recommendation: ai?.mitigation,
+    file: firstEvidence.file || null,
+    line: firstEvidence.line ?? null,
+    codeSnippet: firstEvidence.snippet || null,
 
-    file: firstEvidence?.file,
+    codeEvidence,
+    dynamicEvidence: dynamic.evidence,
 
-    line: firstEvidence?.line,
+    evidence: [
+      ...codeEvidence,
+      ...dynamic.evidence,
+    ],
 
-    codeSnippet: firstEvidence?.snippet,
+    attackPath: asArray(finding.attack_path),
 
-    evidence,
+    riskAssessment,
 
-    attackPath: finding.attack_path || [],
+    riskAssessmentStatus,
 
     references: [
-      ai?.owasp_mapping,
+      ai.owasp_mapping,
       finding.mitre_mapping?.technique_id,
+      finding.mitre_mapping?.technique_name,
     ].filter(Boolean),
 
-    validation: {
-      status: dynamic?.execution?.status === 'FAILED'
-        ? 'Execution failed'
-        : dynamic?.execution?.status === 'COMPLETED'
-          ? dynamic.attack?.outcome || 'Unknown outcome'
-          : 'Not tested',
-
-      method: dynamic
-        ? 'Dynamic security simulation'
-        : 'Validation not available',
-
-      evidence: dynamic?.evidence
-        ?.map(item => item.description)
-        .filter(Boolean)
-        .join('\n'),
-
-      timestamp: dynamic?.execution?.completed_at,
-
-      outcome: dynamic?.attack?.outcome,
-
-      executionStatus: dynamic?.execution?.status,
-
-      description: dynamic?.attack?.description,
-    },
+    validation: dynamic,
   }
 }
 
 export function mapReport(report, reportId, findings) {
-  const items = findings.map(mapFinding)
+  const items = asArray(
+    findings ?? report.findings
+  ).map(mapFinding)
 
-  const summary = report.dynamic_assessment_summary
+  const summary =
+    report.dynamic_assessment_summary || null
+
+  const count = predicate =>
+    items.filter(
+      item => predicate(item.validation)
+    ).length
+
+  const completed = count(
+    v => v.executionStatus === 'COMPLETED'
+  )
+
+  const failed = count(
+    v => v.executionStatus === 'FAILED'
+  )
+
+  const skipped = count(
+    v => v.executionStatus === 'SKIPPED'
+  )
+
+  const inconclusive = count(
+    v => v.outcome === 'INCONCLUSIVE'
+  )
+
+  const notTested = count(
+    v => v.status === 'Not tested'
+  )
+
+  const unknown = count(
+    v =>
+      v.status === 'Unknown' ||
+      v.status === 'COMPLETED'
+  )
+
+  const exploitConfirmed = count(
+    v =>
+      v.executionStatus === 'COMPLETED' &&
+      v.outcome === 'EXPLOIT_CONFIRMED'
+  )
+
+  const exploitFailed = count(
+    v =>
+      v.executionStatus === 'COMPLETED' &&
+      v.outcome === 'EXPLOIT_FAILED'
+  )
+
+  const totalFindings =
+    report.findings_count ?? items.length
+
+  const findingsComplete =
+    totalFindings === items.length
+
+  const assessedFindings = items.filter(
+    item => item.isRiskAssessed
+  ).length
+
+  let status = 'Not tested'
+
+  if (items.length && skipped === items.length) {
+    status = 'NOT_APPLICABLE'
+  } else if (
+    failed ||
+    inconclusive ||
+    unknown ||
+    (completed && notTested)
+  ) {
+    status = 'PARTIAL'
+  } else if (completed) {
+    status = 'COMPLETED'
+  }
+
+  if (!findingsComplete) {
+    status = 'Unknown'
+  }
 
   const validation = {
-    status: !summary
-      ? 'Not tested'
-      : summary.total_findings === 0
-        ? 'No findings to test'
-        : summary.status,
+    status:
+      report.findings_count === 0 &&
+        items.length === 0 &&
+        findingsComplete
+        ? 'NOT_APPLICABLE'
+        : summary?.status || status,
 
-    total: summary?.total_findings ?? null,
+    backendStatus: summary?.status ?? null,
 
-    completed: summary?.completed ?? null,
+    total:
+      summary?.total_findings ??
+      (findingsComplete ? items.length : null),
 
-    failed: summary?.failed ?? null,
+    // Preserve backend summary counters.
+    // Its buckets are not execution counts.
+    completed:
+      summary?.completed ??
+      count(
+        v =>
+          v.executionStatus === 'COMPLETED' &&
+          v.outcome !== 'INCONCLUSIVE'
+      ),
 
-    inconclusive: summary?.inconclusive ?? null,
+    failed:
+      summary?.failed ?? failed,
 
-    exploitConfirmed: items.filter(item =>
-      item.validation.executionStatus === 'COMPLETED' &&
-      item.validation.outcome === 'EXPLOIT_CONFIRMED'
-    ).length,
+    skipped:
+      summary?.skipped ?? skipped,
 
-    exploitFailed: items.filter(item =>
-      item.validation.executionStatus === 'COMPLETED' &&
-      item.validation.outcome === 'EXPLOIT_FAILED'
-    ).length,
+    inconclusive:
+      summary?.inconclusive ??
+      count(
+        v =>
+          v.executionStatus === 'COMPLETED' &&
+          v.outcome === 'INCONCLUSIVE'
+      ),
+
+    executionCompleted: completed,
+    executionFailed: failed,
+    executionSkipped: skipped,
+
+    outcomeInconclusive: inconclusive,
+
+    notTested,
+    unknown,
+    exploitConfirmed,
+    exploitFailed,
+    findingsComplete,
   }
 
   return {
     ...report,
 
-    id: reportId,
+    id: reportId || report.id || report.report_id,
 
-    projectName: 'AI Agent Assessment',
+    projectName:
+      report.project_name ||
+      report.projectName ||
+      report.name ||
+      'AI Agent Assessment',
 
     status: report.analysis_complete
       ? 'Analysis complete'
-      : 'Limited analysis coverage',
+      : (
+        report.status ||
+        'Limited analysis coverage'
+      ),
 
-    totalFindings: report.findings_count ?? items.length,
+    totalFindings,
 
-    critical: items.filter(item =>
-      item.severity.toLowerCase() === 'critical'
+    assessedFindings,
+
+    unassessedFindings:
+      items.length - assessedFindings,
+
+    findingsComplete,
+
+    critical: items.filter(
+      item =>
+        String(item.severity).toLowerCase() === 'critical'
     ).length,
 
-    riskScore: null,
+    riskScore:
+      normalizeRiskScore(report.risk_score),
 
-    riskLevel: 'Not assessed',
+    riskLevel:
+      report.risk_level ||
+      (
+        items.some(
+          item =>
+            item.riskAssessmentStatus === 'INSUFFICIENT_DATA'
+        )
+          ? 'Insufficient data'
+          : 'Not assessed'
+      ),
 
-    coverageStatus: report.coverage_status,
+    coverageStatus:
+      report.coverage_status || null,
 
     validation,
 
@@ -134,7 +606,8 @@ export function mapReport(report, reportId, findings) {
 }
 
 export function normalizeArray(response) {
-  const data = response?.data?.data ??
+  const data =
+    response?.data?.data ??
     response?.data ??
     response
 
