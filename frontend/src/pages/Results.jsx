@@ -34,6 +34,7 @@ import {
 
 import SeverityBadge from '../components/ui/SeverityBadge.jsx'
 import DynamicValidationDetails from '../components/results/DynamicValidationDetails.jsx'
+import RiskIndicatorsDetails from '../components/results/RiskIndicatorsDetails.jsx'
 import { apiService } from '../services/api.js'
 
 // --------------------------------------------------
@@ -1824,6 +1825,12 @@ export default function Results() {
                 score={selected.riskScore}
                 severity={selected.severity}
                 isRiskAssessed={selected.isRiskAssessed}
+              />
+
+              {/* Risk indicators */}
+
+              <RiskIndicatorsDetails
+                indicators={selected.riskIndicators}
               />
 
               {/* Dynamic validation */}

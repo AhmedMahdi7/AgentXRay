@@ -313,6 +313,37 @@ function normalizeRiskScore(value) {
   ) ? value : null
 }
 
+function asRecord(value) {
+  return value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value)
+    ? value
+    : null
+}
+
+export function mapRiskIndicators(value) {
+  const indicators = asRecord(value)
+
+  if (!indicators) return null
+
+  const graph = asRecord(indicators.graph_facts)
+  const impact = asRecord(indicators.impact_indicators)
+  const exposure = asRecord(indicators.exposure_indicators)
+
+  return {
+    graphFacts: graph,
+    impactIndicators: impact,
+    exposureIndicators: exposure,
+    externalContextRequired: Array.isArray(
+      exposure?.external_context_required
+    )
+      ? exposure.external_context_required.filter(
+          item => typeof item === 'string' && item.trim()
+        )
+      : null,
+  }
+}
+
 export function mapFinding(finding) {
   const ai = finding.ai_explanation || {}
 
@@ -406,6 +437,8 @@ export function mapFinding(finding) {
     attackPath: asArray(finding.attack_path),
 
     riskAssessment,
+
+    riskIndicators: mapRiskIndicators(finding.risk_indicators),
 
     riskAssessmentStatus,
 
