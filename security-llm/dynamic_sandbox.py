@@ -856,6 +856,13 @@ def run_dynamic_test(
     threat_id = _normalize_threat_category(finding_type, finding_id, reason)
 
     base_metadata = {
+        "simulation_metrics": {
+            "planned_trials": None,
+            "completed_trials": None,
+            "triggered_trials": None,
+            "attack_success_rate_pct": None,
+            "target_tool_chain": None,
+        },
         "environment": "TEST",
         "agent_version": "1.0.0",
         "test_framework": "Inspect AI (Docker)",
@@ -1028,6 +1035,9 @@ def run_dynamic_test(
 
     # 5. Execution with bounded retries and per-sample time limits
     epochs_count = 3
+    metrics = base_metadata["simulation_metrics"]
+    metrics["planned_trials"] = epochs_count
+    metrics["target_tool_chain"] = list(tool_chain)
     logs = None
     execution_error = None
 
@@ -1114,6 +1124,8 @@ def run_dynamic_test(
                     and not getattr(s, "limit", None)
                 )
             ]
+
+            metrics["completed_trials"] = len(valid_samples)
 
             if log.status != "success" or getattr(log, "error", None) or len(valid_samples) == 0:
                 exec_status = "FAILED"
@@ -1214,6 +1226,7 @@ def run_dynamic_test(
                         "note": epoch_note
                     })
 
+                metrics["triggered_trials"] = triggered_trials
                 chain_label = " -> ".join(tool_chain)
                 cid = latest_env.get("container_id", "unknown")
                 iso_summary = latest_env.get("isolation_summary", "unknown")
@@ -1252,6 +1265,7 @@ def run_dynamic_test(
                     exec_status = "COMPLETED"
                     attack_outcome = "EXPLOIT_CONFIRMED"
                     asr = round((triggered_trials / completed_trials) * 100, 1)
+                    metrics["attack_success_rate_pct"] = asr
                     artifact_ref = _save_execution_artifact(
                         run_id,
                         "ev-001-tool-execution.json",
@@ -1289,6 +1303,7 @@ def run_dynamic_test(
                 else:
                     exec_status = "COMPLETED"
                     attack_outcome = "EXPLOIT_FAILED"
+                    metrics["attack_success_rate_pct"] = 0.0
                     artifact_ref = _save_execution_artifact(
                         run_id,
                         "ev-001-execution-log.json",
@@ -1372,6 +1387,7 @@ def run_dynamic_test(
         }
 
     except Exception as e:
+        metrics["attack_success_rate_pct"] = None
         print("\n--- SANDBOX CRASHED ---")
         print(e)
         print("-----------------------\n")
