@@ -1,4 +1,4 @@
-﻿# AgentXRay
+# AgentXRay
 
 AI Agent Security Assessment and Attack Path Analysis Platform
 
@@ -174,13 +174,37 @@ under dynamic_validation.metadata.simulation_metrics.
 | Field | Type | Description |
 |---|---|---|
 | planned_trials | Integer or null | Planned simulation trials |
-| completed_trials | Integer or null | Completed simulation trials |
-| triggered_trials | Integer or null | Reported triggered trials |
-| attack_success_rate_pct | Number or null | Reported attack success rate (0-100%) |
-| target_tool_chain | List of strings or null | Reported target tool chain |
+| completed_trials | Integer or null | Valid completed trials |
+| triggered_trials | Integer or null | Valid trials satisfying the simulation success condition |
+| attack_success_rate_pct | Number or null | Simulation attack success rate (0-100%) |
+| target_tool_chain | List of strings or null | Ordered target tool chain |
 
 All five fields are optional. Trial counts must be non-negative.
 Unknown fields and invalid data types are rejected.
+
+When the relevant counts are available, the backend enforces:
+
+- completed_trials <= planned_trials
+- triggered_trials <= completed_trials
+
+The Security LLM calculates ASR as triggered_trials divided by
+completed_trials multiplied by 100, rounded to one decimal place,
+when the simulation produces a conclusive result.
+
+ASR remains null for inconclusive or skipped simulations.
+Zero represents an observed value rather than missing data.
+
+Missing execution logs leave completed_trials null.
+Observed logs without valid completed trials report zero.
+If artifact persistence fails, known trial counts are retained,
+but ASR remains null and the result is inconclusive.
+
+Triggered trials count successful simulation trials, not individual
+tool calls. Retained counts after artifact failure do not constitute
+persisted evidence.
+
+If the sandbox fails before returning a result, the Security LLM
+fallback provides all five simulation metrics with null values.
 
 Missing fields, explicit null values, zero values, empty lists,
 and empty objects are preserved without manufacturing defaults.
@@ -193,34 +217,47 @@ database storage, and existing REST API endpoints:
 - GET /reports/{report_id}/findings
 
 No new API endpoint or database migration is required.
-
 Existing reports without simulation metrics remain compatible.
 
 Simulation metrics do not modify risk scores, severity,
 attack classifications, or dynamic validation outcomes.
 
 The backend validates and preserves reported metrics without
-recalculating ASR. Cross-field consistency rules and ASR denominator
-semantics remain subject to agreement with the Security LLM component.
+recalculating ASR.
 
 ### Simulation Metrics Integration Verification
 
-Local focused test results (December 2026):
+Local verification results (December 2026):
 
 | Test | Result |
 |---|---|
 | Simulation metrics schema | 26 passed |
+| Cross-field constraints | 14 passed |
 | Full Assessment Adapter | 7 passed |
 | Database storage | 6 passed |
-| REST API integration | 12 passed |
-| Total new tests | 51 passed |
-| Full backend regression suite | 224 passed, 2 warnings |
+| REST API integration | 14 passed |
+| Local simulation metrics tests | 22 passed |
+| Handoff simulation metrics tests | 22 passed |
+| Full simulation metrics integration | 1 passed (5 scenarios) |
+| Backend regression suite | 240 passed, 2 warnings |
+| Security LLM regression suite (6 test files) | 98 passed, 9 subtests |
+| Combined regression totals | 338 passed, 9 subtests |
 
-These tests use synthetic assessment data and mocked Security LLM
-responses where applicable.
+Focused tests are included in the regression suite totals.
 
-Live metric production and end-to-end integration with the Security
-LLM and Dynamic Sandbox remain pending verification.
+The integration test exercises the actual Dynamic Sandbox,
+Security LLM, Full Assessment Adapter, and backend schema,
+using mocked Inspect AI and Gemini responses.
+
+Verified scenarios include positive and negative simulations,
+incomplete trials, daily quota exhaustion, and sandbox fallback.
+
+Original finding data, risk scores, and severity are preserved.
+
+The two backend warnings concern dependency deprecations.
+
+Live Gemini execution, Docker validation, and live end-to-end
+verification of the updated implementation remain pending.
 
 Simulation metrics describe synthetic validation results and do not
 establish successful exploitation of the original target agent.

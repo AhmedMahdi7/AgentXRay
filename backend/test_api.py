@@ -1885,6 +1885,8 @@ def test_simulation_metrics_api_roundtrip(
     {"attack_success_rate_pct": 101},
     {"target_tool_chain": [123]},
     {"unexpected_field": True},
+    {"planned_trials": 3, "completed_trials": 4},
+    {"completed_trials": 2, "triggered_trials": 3},
 ])
 def test_reject_invalid_simulation_metrics_api(
     client, sample_data, invalid_metrics

@@ -116,6 +116,13 @@ def _fallback_dynamic_validation(
             "environment": "TEST",
             "agent_version": "1.0.0",
             "test_framework": "Inspect AI (Docker)",
+            "simulation_metrics": {
+                "planned_trials": None,
+                "completed_trials": None,
+                "triggered_trials": None,
+                "attack_success_rate_pct": None,
+                "target_tool_chain": None,
+            },
             "simulation_mode": (
                 "SYNTHETIC_TEST_AGENT_AND_MOCK_TOOLS"
             ),

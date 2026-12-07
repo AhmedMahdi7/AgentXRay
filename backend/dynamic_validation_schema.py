@@ -86,6 +86,28 @@ class SimulationMetricsSchema(BaseModel):
     )
     target_tool_chain: list[str] | None = None
 
+    @model_validator(mode="after")
+    def validate_trial_counts(self):
+        if (
+            self.planned_trials is not None
+            and self.completed_trials is not None
+            and self.completed_trials > self.planned_trials
+        ):
+            raise ValueError(
+                "completed_trials cannot exceed planned_trials"
+            )
+
+        if (
+            self.completed_trials is not None
+            and self.triggered_trials is not None
+            and self.triggered_trials > self.completed_trials
+        ):
+            raise ValueError(
+                "triggered_trials cannot exceed completed_trials"
+            )
+
+        return self
+
     @model_serializer(mode="wrap")
     def serialize_metrics(self, handler):
         data = handler(self)
