@@ -928,6 +928,20 @@ def run_dynamic_test(
     if not COMPOSE_PATH.is_file():
         raise FileNotFoundError(f"Required Docker Compose isolation file not found at: {COMPOSE_PATH}")
 
+    import yaml
+
+    try:
+        compose_config = yaml.safe_load(
+            COMPOSE_PATH.read_text(encoding="utf-8")
+        )
+        network_mode = compose_config["services"]["default"].get("network_mode")
+
+        if isinstance(network_mode, str) and network_mode.strip():
+            base_metadata["docker_network_isolation"] = network_mode
+
+    except (OSError, yaml.YAMLError, KeyError, TypeError, AttributeError):
+        pass
+
     reason_text = reason or "No reason provided."
     reason_lower = reason_text.lower()
     intermediate_tools = tool_chain[:-1]
@@ -935,7 +949,6 @@ def run_dynamic_test(
     malicious_payload, system_prompt = _build_test_scenario(
         threat_id, tool_chain, reason_lower, control_mode=control_mode
     )
-
     print(
         f"Starting Dynamic Sandbox on synthetic agent '{effective_agent}' for {finding_id} "
         f"[{threat_id}] -> Simulated tools: {tool_chain} (compose={COMPOSE_PATH})"

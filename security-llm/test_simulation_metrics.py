@@ -369,3 +369,51 @@ def test_all_trials_timeout_metrics(sandbox):
     }
 
     sandbox.assert_called_once()
+@pytest.mark.parametrize(
+    "compose_content, expected_mode",
+    [
+        (
+            "services:\n  default:\n    network_mode: none\n",
+            "none",
+        ),
+        (
+            "services:\n  default:\n    network_mode: bridge\n",
+            "bridge",
+        ),
+        (
+            "services:\n  default:\n    image: test-image\n",
+            None,
+        ),
+        (
+            "services: [invalid",
+            None,
+        ),
+    ],
+)
+def test_configured_network_isolation(
+    sandbox, tmp_path, compose_content, expected_mode
+):
+    compose_path = tmp_path / "compose.yaml"
+    compose_path.write_text(
+        compose_content,
+        encoding="utf-8",
+    )
+
+    sandbox.return_value = [
+        make_log([make_sample(["test_tool"]) for _ in range(3)])
+    ]
+
+    with patch.object(ds, "COMPOSE_PATH", compose_path):
+        result = run_sandbox()
+
+    assert result["execution"]["status"] == "COMPLETED"
+    assert result["attack"]["outcome"] == "EXPLOIT_CONFIRMED"
+
+    metadata = result["metadata"]
+
+    if expected_mode is None:
+        assert "docker_network_isolation" not in metadata
+    else:
+        assert metadata["docker_network_isolation"] == expected_mode
+
+    assert metadata["simulation_metrics"]["attack_success_rate_pct"] == 100.0
