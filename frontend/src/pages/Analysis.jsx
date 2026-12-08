@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 
 import { apiService, USE_MOCK_DATA } from '../services/api.js'
+import ExternalContextForm from '../components/analysis/ExternalContextForm.jsx'
 
 import {
   POLL_INTERVAL_MS,
@@ -146,6 +147,7 @@ export default function Analysis() {
   const [mode, setMode] = useState('upload')
   const [file, setFile] = useState(null)
   const [code, setCode] = useState('')
+  const [externalContext, setExternalContext] = useState({})
   const [isDragging, setIsDragging] = useState(false)
 
   const [job, setJob] = useState(restoreJob)
@@ -556,6 +558,7 @@ export default function Analysis() {
       const payload = {
         file: mode === 'upload' ? file : null,
         code: mode === 'paste' ? code : '',
+        externalContext,
       }
 
       const response = await apiService.createAnalysis(payload)
@@ -896,6 +899,12 @@ export default function Analysis() {
                 ))}
               </div>
             </div>
+
+            <ExternalContextForm
+              values={externalContext}
+              onChange={setExternalContext}
+              disabled={formLocked}
+            />
 
             {/* Submission error */}
             {error && (

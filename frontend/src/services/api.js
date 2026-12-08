@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { buildExternalContext } from './externalContext.js'
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000',
@@ -29,8 +30,11 @@ export const apiService = {
       throw new Error('Source code exceeds the 100,000 character limit.')
     }
 
+    const externalContext = buildExternalContext(payload.externalContext)
+
     return api.post('/analysis-jobs', {
       source_code: sourceCode,
+      ...(externalContext ? { external_context: externalContext } : {}),
     })
   },
 
