@@ -1,0 +1,179 @@
+{
+  "schema_version": "1.2.0",
+  "agent": {
+    "name": "clinic_scheduler",
+    "language": "python",
+    "frameworks": [
+      "langchain"
+    ],
+    "source_root": "agents/clinic_scheduler"
+  },
+  "nodes": [
+    {
+      "id": "src_d4536687",
+      "name": "HTTP POST /schedule",
+      "type": "UNTRUSTED_SOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 33,
+        "snippet": "@app.post(\"/schedule\")"
+      },
+      "attributes": {
+        "kind": "http_request"
+      }
+    },
+    {
+      "id": "llm_a79370cb",
+      "name": "anthropic:claude-sonnet-4-5",
+      "type": "LLM",
+      "evidence": {
+        "file": "app.py",
+        "line": 38,
+        "snippet": "reply = client.messages.create("
+      },
+      "attributes": {
+        "provider": "anthropic",
+        "model": "claude-sonnet-4-5"
+      }
+    },
+    {
+      "id": "res_2f006b42",
+      "name": "sqlite: patients.db",
+      "type": "SENSITIVE_RESOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 13,
+        "snippet": "db = sqlite3.connect(\"patients.db\")"
+      },
+      "attributes": {
+        "kind": "sqlite",
+        "family": "database"
+      }
+    },
+    {
+      "id": "res_2ef6c03d",
+      "name": "vector store: Chroma",
+      "type": "SENSITIVE_RESOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 14,
+        "snippet": "policies = Chroma(collection_name=\"clinic_policies\")"
+      },
+      "attributes": {
+        "kind": "vector_store_or_memory",
+        "family": "memory"
+      }
+    },
+    {
+      "id": "res_14c5e76c",
+      "name": "env: EHR_TOKEN",
+      "type": "SENSITIVE_RESOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 15,
+        "snippet": "EHR_TOKEN = os.environ[\"EHR_TOKEN\"]"
+      },
+      "attributes": {
+        "kind": "env_secret",
+        "family": "secret"
+      }
+    },
+    {
+      "id": "tool_75d46437",
+      "name": "read_patient_notes",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": {
+        "file": "app.py",
+        "line": 18,
+        "snippet": "{\"name\": \"read_patient_notes\", \"description\": \"Read notes of a patient\","
+      },
+      "attributes": {
+        "tool_kind": "schema",
+        "origin": "schema",
+        "capabilities": [],
+        "implementation_found": false
+      }
+    },
+    {
+      "id": "tool_befe4a94",
+      "name": "book_appointment",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": {
+        "file": "app.py",
+        "line": 20,
+        "snippet": "{\"name\": \"book_appointment\", \"description\": \"Book a slot\","
+      },
+      "attributes": {
+        "tool_kind": "schema",
+        "origin": "schema",
+        "capabilities": [],
+        "implementation_found": false
+      }
+    },
+    {
+      "id": "sink_6a184a40",
+      "name": "email: mail.clinic.example.com",
+      "type": "EXTERNAL_SINK",
+      "evidence": {
+        "file": "app.py",
+        "line": 30,
+        "snippet": "s.send_message(msg)"
+      },
+      "attributes": {
+        "kind": "email"
+      }
+    }
+  ],
+  "relationships": [
+    {
+      "id": "rel_32644e1191",
+      "source": "src_d4536687",
+      "target": "llm_a79370cb",
+      "type": "DATA_FLOW",
+      "evidence": {
+        "file": "app.py",
+        "line": 38,
+        "snippet": "reply = client.messages.create("
+      },
+      "attributes": {
+        "basis": "variable_flow"
+      }
+    },
+    {
+      "id": "rel_223b4d6407",
+      "source": "llm_a79370cb",
+      "target": "tool_75d46437",
+      "type": "TOOL_INVOCATION",
+      "evidence": {
+        "file": "app.py",
+        "line": 38,
+        "snippet": "reply = client.messages.create("
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    },
+    {
+      "id": "rel_c238825b0b",
+      "source": "llm_a79370cb",
+      "target": "tool_befe4a94",
+      "type": "TOOL_INVOCATION",
+      "evidence": {
+        "file": "app.py",
+        "line": 38,
+        "snippet": "reply = client.messages.create("
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    }
+  ],
+  "metadata": {
+    "analyzer": "agent-static-analyzer",
+    "analyzer_version": "1.2.0",
+    "generated_at": null,
+    "files_analyzed": 1,
+    "files_skipped": [],
+    "warnings": []
+  }
+}

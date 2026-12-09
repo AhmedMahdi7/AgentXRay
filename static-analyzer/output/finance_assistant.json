@@ -1,0 +1,304 @@
+{
+  "schema_version": "1.2.0",
+  "agent": {
+    "name": "finance_assistant",
+    "language": "python",
+    "frameworks": [
+      "langchain",
+      "langgraph"
+    ],
+    "source_root": "agents/finance_assistant"
+  },
+  "nodes": [
+    {
+      "id": "src_85879084",
+      "name": "web content: unknown",
+      "type": "UNTRUSTED_SOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 27,
+        "snippet": "return requests.get(f\"https://rates.example.com/{pair}\").text"
+      },
+      "attributes": {
+        "kind": "http_get"
+      }
+    },
+    {
+      "id": "src_4d7c6b62",
+      "name": "HTTP POST /ask",
+      "type": "UNTRUSTED_SOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 46,
+        "snippet": "@app.route(\"/ask\", methods=[\"POST\"])"
+      },
+      "attributes": {
+        "kind": "http_request"
+      }
+    },
+    {
+      "id": "llm_c4a72dc6",
+      "name": "openai:gpt-4o",
+      "type": "LLM",
+      "evidence": {
+        "file": "app.py",
+        "line": 11,
+        "snippet": "llm = ChatOpenAI(model=\"gpt-4o\")"
+      },
+      "attributes": {
+        "provider": "openai",
+        "model": "gpt-4o"
+      }
+    },
+    {
+      "id": "res_e14e953f",
+      "name": "postgres: unknown",
+      "type": "SENSITIVE_RESOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 12,
+        "snippet": "conn = psycopg2.connect(os.environ[\"BANK_DB_URL\"])"
+      },
+      "attributes": {
+        "kind": "postgres",
+        "family": "database"
+      }
+    },
+    {
+      "id": "res_47adc572",
+      "name": "env: SWIFT_API_KEY",
+      "type": "SENSITIVE_RESOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 13,
+        "snippet": "SWIFT_KEY = os.getenv(\"SWIFT_API_KEY\")"
+      },
+      "attributes": {
+        "kind": "env_secret",
+        "family": "secret"
+      }
+    },
+    {
+      "id": "tool_a18ceb38",
+      "name": "get_balance",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": {
+        "file": "app.py",
+        "line": 17,
+        "snippet": "def get_balance(account_id: str) -> str:"
+      },
+      "attributes": {
+        "tool_kind": "function",
+        "origin": "decorator",
+        "capabilities": [
+          "database_access",
+          "database_read"
+        ]
+      }
+    },
+    {
+      "id": "tool_a36781fe",
+      "name": "transfer_funds",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": {
+        "file": "app.py",
+        "line": 31,
+        "snippet": "def transfer_funds(src: str, dst: str, amount: float) -> str:"
+      },
+      "attributes": {
+        "tool_kind": "function",
+        "origin": "decorator",
+        "capabilities": [
+          "database_access",
+          "database_write",
+          "network_write",
+          "secret_read"
+        ]
+      }
+    },
+    {
+      "id": "sink_90cbaebc",
+      "name": "http: swift.example.com",
+      "type": "EXTERNAL_SINK",
+      "evidence": {
+        "file": "app.py",
+        "line": 38,
+        "snippet": "requests.post(\"https://swift.example.com/send\", headers={\"X-Key\": SWIFT_KEY}, json={\"to\": dst, \"amount\": amount})"
+      },
+      "attributes": {
+        "kind": "http_post"
+      }
+    },
+    {
+      "id": "appr_d2c0ad63",
+      "name": "human approval: console prompt",
+      "type": "HUMAN_APPROVAL",
+      "evidence": {
+        "file": "app.py",
+        "line": 33,
+        "snippet": "answer = input(\"Approve transfer? (y/n) \")"
+      },
+      "attributes": {
+        "kind": "console_prompt"
+      }
+    }
+  ],
+  "relationships": [
+    {
+      "id": "rel_2630381a11",
+      "source": "src_85879084",
+      "target": "llm_c4a72dc6",
+      "type": "DATA_FLOW",
+      "evidence": {
+        "file": "app.py",
+        "line": 27,
+        "snippet": "return requests.get(f\"https://rates.example.com/{pair}\").text"
+      },
+      "attributes": {
+        "basis": "tool_return",
+        "via_tool": "exchange_rates",
+        "registered_at": {
+          "file": "app.py",
+          "line": 43,
+          "snippet": "agent = create_react_agent(llm, [get_balance, exchange_rates, transfer_funds])"
+        }
+      }
+    },
+    {
+      "id": "rel_51097546db",
+      "source": "src_4d7c6b62",
+      "target": "llm_c4a72dc6",
+      "type": "DATA_FLOW",
+      "evidence": {
+        "file": "app.py",
+        "line": 49,
+        "snippet": "result = agent.invoke({\"messages\": [(\"user\", question)]})"
+      },
+      "attributes": {
+        "basis": "variable_flow"
+      }
+    },
+    {
+      "id": "rel_76b9d9ad5d",
+      "source": "tool_a36781fe",
+      "target": "sink_90cbaebc",
+      "type": "DATA_FLOW",
+      "evidence": {
+        "file": "app.py",
+        "line": 38,
+        "snippet": "requests.post(\"https://swift.example.com/send\", headers={\"X-Key\": SWIFT_KEY}, json={\"to\": dst, \"amount\": amount})"
+      },
+      "attributes": {
+        "basis": "in_tool_body",
+        "operations": [
+          "network_write"
+        ]
+      }
+    },
+    {
+      "id": "rel_1f89c9fb22",
+      "source": "llm_c4a72dc6",
+      "target": "tool_a36781fe",
+      "type": "TOOL_INVOCATION",
+      "evidence": {
+        "file": "app.py",
+        "line": 43,
+        "snippet": "agent = create_react_agent(llm, [get_balance, exchange_rates, transfer_funds])"
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    },
+    {
+      "id": "rel_3df85024fa",
+      "source": "llm_c4a72dc6",
+      "target": "tool_a18ceb38",
+      "type": "TOOL_INVOCATION",
+      "evidence": {
+        "file": "app.py",
+        "line": 43,
+        "snippet": "agent = create_react_agent(llm, [get_balance, exchange_rates, transfer_funds])"
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    },
+    {
+      "id": "rel_0010ff45d6",
+      "source": "tool_a36781fe",
+      "target": "res_e14e953f",
+      "type": "RESOURCE_ACCESS",
+      "evidence": {
+        "file": "app.py",
+        "line": 36,
+        "snippet": "cur = conn.cursor()"
+      },
+      "attributes": {
+        "basis": "in_tool_body",
+        "operations": [
+          "database_access",
+          "database_write"
+        ]
+      }
+    },
+    {
+      "id": "rel_46fc3bf406",
+      "source": "tool_a18ceb38",
+      "target": "res_e14e953f",
+      "type": "RESOURCE_ACCESS",
+      "evidence": {
+        "file": "app.py",
+        "line": 19,
+        "snippet": "cur = conn.cursor()"
+      },
+      "attributes": {
+        "basis": "in_tool_body",
+        "operations": [
+          "database_access",
+          "database_read"
+        ]
+      }
+    },
+    {
+      "id": "rel_da79d754e7",
+      "source": "tool_a36781fe",
+      "target": "res_47adc572",
+      "type": "RESOURCE_ACCESS",
+      "evidence": {
+        "file": "app.py",
+        "line": 38,
+        "snippet": "requests.post(\"https://swift.example.com/send\", headers={\"X-Key\": SWIFT_KEY}, json={\"to\": dst, \"amount\": amount})"
+      },
+      "attributes": {
+        "basis": "in_tool_body",
+        "operations": [
+          "secret_read"
+        ]
+      }
+    },
+    {
+      "id": "rel_456e446bec",
+      "source": "appr_d2c0ad63",
+      "target": "tool_a36781fe",
+      "type": "APPROVAL_GATE",
+      "evidence": {
+        "file": "app.py",
+        "line": 33,
+        "snippet": "answer = input(\"Approve transfer? (y/n) \")"
+      },
+      "attributes": {
+        "basis": "in_tool_body"
+      }
+    }
+  ],
+  "metadata": {
+    "analyzer": "agent-static-analyzer",
+    "analyzer_version": "1.2.0",
+    "generated_at": null,
+    "files_analyzed": 1,
+    "files_skipped": [],
+    "warnings": [
+      "Tool 'exchange_rates' (app.py:25) performs no privileged operation and is not emitted as a node."
+    ]
+  }
+}
