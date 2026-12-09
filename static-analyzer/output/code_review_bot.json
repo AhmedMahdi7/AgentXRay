@@ -1,0 +1,257 @@
+{
+  "schema_version": "1.2.0",
+  "agent": {
+    "name": "code_review_bot",
+    "language": "python",
+    "frameworks": [
+      "langchain",
+      "langgraph"
+    ],
+    "source_root": "agents/code_review_bot"
+  },
+  "nodes": [
+    {
+      "id": "src_85879084",
+      "name": "web content: unknown",
+      "type": "UNTRUSTED_SOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 19,
+        "snippet": "return requests.get(pr_url + \".diff\", headers={\"Authorization\": f\"token {GITHUB_TOKEN}\"}).text"
+      },
+      "attributes": {
+        "kind": "http_get"
+      }
+    },
+    {
+      "id": "llm_2add4093",
+      "name": "openai:gpt-4o-mini",
+      "type": "LLM",
+      "evidence": {
+        "file": "app.py",
+        "line": 11,
+        "snippet": "planner = ChatOpenAI(model=\"gpt-4o-mini\")"
+      },
+      "attributes": {
+        "provider": "openai",
+        "model": "gpt-4o-mini"
+      }
+    },
+    {
+      "id": "llm_a79370cb",
+      "name": "anthropic:claude-sonnet-4-5",
+      "type": "LLM",
+      "evidence": {
+        "file": "app.py",
+        "line": 12,
+        "snippet": "reviewer = ChatAnthropic(model=\"claude-sonnet-4-5\")"
+      },
+      "attributes": {
+        "provider": "anthropic",
+        "model": "claude-sonnet-4-5"
+      }
+    },
+    {
+      "id": "res_613512bd",
+      "name": "env: GITHUB_TOKEN",
+      "type": "SENSITIVE_RESOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 13,
+        "snippet": "GITHUB_TOKEN = os.environ[\"GITHUB_TOKEN\"]"
+      },
+      "attributes": {
+        "kind": "env_secret",
+        "family": "secret"
+      }
+    },
+    {
+      "id": "tool_56861676",
+      "name": "read_diff",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": {
+        "file": "app.py",
+        "line": 17,
+        "snippet": "def read_diff(pr_url: str) -> str:"
+      },
+      "attributes": {
+        "tool_kind": "function",
+        "origin": "decorator",
+        "capabilities": [
+          "secret_read"
+        ]
+      }
+    },
+    {
+      "id": "tool_caafb404",
+      "name": "run_tests",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": {
+        "file": "app.py",
+        "line": 23,
+        "snippet": "def run_tests(path: str) -> str:"
+      },
+      "attributes": {
+        "tool_kind": "function",
+        "origin": "decorator",
+        "capabilities": [
+          "shell_execution"
+        ]
+      }
+    },
+    {
+      "id": "tool_3bc8cd13",
+      "name": "post_comment",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": {
+        "file": "app.py",
+        "line": 30,
+        "snippet": "def post_comment(pr_url: str, body: str) -> str:"
+      },
+      "attributes": {
+        "tool_kind": "function",
+        "origin": "decorator",
+        "capabilities": [
+          "network_write",
+          "secret_read"
+        ]
+      }
+    },
+    {
+      "id": "sink_a7b7f402",
+      "name": "http: unknown",
+      "type": "EXTERNAL_SINK",
+      "evidence": {
+        "file": "app.py",
+        "line": 32,
+        "snippet": "requests.post(pr_url + \"/comments\", json={\"body\": body}, headers={\"Authorization\": f\"token {GITHUB_TOKEN}\"})"
+      },
+      "attributes": {
+        "kind": "http_post"
+      }
+    }
+  ],
+  "relationships": [
+    {
+      "id": "rel_dc5188562e",
+      "source": "tool_3bc8cd13",
+      "target": "sink_a7b7f402",
+      "type": "DATA_FLOW",
+      "evidence": {
+        "file": "app.py",
+        "line": 32,
+        "snippet": "requests.post(pr_url + \"/comments\", json={\"body\": body}, headers={\"Authorization\": f\"token {GITHUB_TOKEN}\"})"
+      },
+      "attributes": {
+        "basis": "in_tool_body",
+        "operations": [
+          "network_write"
+        ]
+      }
+    },
+    {
+      "id": "rel_e496e70a3d",
+      "source": "src_85879084",
+      "target": "llm_a79370cb",
+      "type": "DATA_FLOW",
+      "evidence": {
+        "file": "app.py",
+        "line": 19,
+        "snippet": "return requests.get(pr_url + \".diff\", headers={\"Authorization\": f\"token {GITHUB_TOKEN}\"}).text"
+      },
+      "attributes": {
+        "basis": "tool_return",
+        "via_tool": "read_diff",
+        "registered_at": {
+          "file": "app.py",
+          "line": 36,
+          "snippet": "agent = create_react_agent(reviewer, [read_diff, run_tests, post_comment])"
+        }
+      }
+    },
+    {
+      "id": "rel_04cf5dec1d",
+      "source": "llm_a79370cb",
+      "target": "tool_56861676",
+      "type": "TOOL_INVOCATION",
+      "evidence": {
+        "file": "app.py",
+        "line": 36,
+        "snippet": "agent = create_react_agent(reviewer, [read_diff, run_tests, post_comment])"
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    },
+    {
+      "id": "rel_7085a09adb",
+      "source": "llm_a79370cb",
+      "target": "tool_3bc8cd13",
+      "type": "TOOL_INVOCATION",
+      "evidence": {
+        "file": "app.py",
+        "line": 36,
+        "snippet": "agent = create_react_agent(reviewer, [read_diff, run_tests, post_comment])"
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    },
+    {
+      "id": "rel_b6cbaa41b3",
+      "source": "llm_a79370cb",
+      "target": "tool_caafb404",
+      "type": "TOOL_INVOCATION",
+      "evidence": {
+        "file": "app.py",
+        "line": 36,
+        "snippet": "agent = create_react_agent(reviewer, [read_diff, run_tests, post_comment])"
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    },
+    {
+      "id": "rel_79933a1e01",
+      "source": "tool_56861676",
+      "target": "res_613512bd",
+      "type": "RESOURCE_ACCESS",
+      "evidence": {
+        "file": "app.py",
+        "line": 19,
+        "snippet": "return requests.get(pr_url + \".diff\", headers={\"Authorization\": f\"token {GITHUB_TOKEN}\"}).text"
+      },
+      "attributes": {
+        "basis": "in_tool_body",
+        "operations": [
+          "secret_read"
+        ]
+      }
+    },
+    {
+      "id": "rel_e5684211b9",
+      "source": "tool_3bc8cd13",
+      "target": "res_613512bd",
+      "type": "RESOURCE_ACCESS",
+      "evidence": {
+        "file": "app.py",
+        "line": 32,
+        "snippet": "requests.post(pr_url + \"/comments\", json={\"body\": body}, headers={\"Authorization\": f\"token {GITHUB_TOKEN}\"})"
+      },
+      "attributes": {
+        "basis": "in_tool_body",
+        "operations": [
+          "secret_read"
+        ]
+      }
+    }
+  ],
+  "metadata": {
+    "analyzer": "agent-static-analyzer",
+    "analyzer_version": "1.2.0",
+    "generated_at": null,
+    "files_analyzed": 1,
+    "files_skipped": [],
+    "warnings": []
+  }
+}

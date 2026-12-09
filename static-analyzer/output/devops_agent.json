@@ -1,0 +1,251 @@
+{
+  "schema_version": "1.2.0",
+  "agent": {
+    "name": "devops_agent",
+    "language": "python",
+    "frameworks": [
+      "langchain",
+      "langgraph"
+    ],
+    "source_root": "agents/devops_agent"
+  },
+  "nodes": [
+    {
+      "id": "src_85879084",
+      "name": "web content: unknown",
+      "type": "UNTRUSTED_SOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 18,
+        "snippet": "resp = requests.get(issue_url, timeout=10)"
+      },
+      "attributes": {
+        "kind": "http_get"
+      }
+    },
+    {
+      "id": "llm_c4a72dc6",
+      "name": "openai:gpt-4o",
+      "type": "LLM",
+      "evidence": {
+        "file": "app.py",
+        "line": 11,
+        "snippet": "llm = ChatOpenAI(model=\"gpt-4o\")"
+      },
+      "attributes": {
+        "provider": "openai",
+        "model": "gpt-4o"
+      }
+    },
+    {
+      "id": "res_196760a6",
+      "name": "env: AWS_SECRET_ACCESS_KEY",
+      "type": "SENSITIVE_RESOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 12,
+        "snippet": "AWS_SECRET = os.environ[\"AWS_SECRET_ACCESS_KEY\"]"
+      },
+      "attributes": {
+        "kind": "env_secret",
+        "family": "secret"
+      }
+    },
+    {
+      "id": "tool_68c99d7e",
+      "name": "deploy_production",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": {
+        "file": "app.py",
+        "line": 30,
+        "snippet": "def deploy_production(version: str) -> str:"
+      },
+      "attributes": {
+        "tool_kind": "function",
+        "origin": "decorator",
+        "capabilities": [
+          "shell_execution"
+        ]
+      }
+    },
+    {
+      "id": "tool_8da54e85",
+      "name": "post_status",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": {
+        "file": "app.py",
+        "line": 37,
+        "snippet": "def post_status(message: str) -> str:"
+      },
+      "attributes": {
+        "tool_kind": "function",
+        "origin": "decorator",
+        "capabilities": [
+          "network_write"
+        ]
+      }
+    },
+    {
+      "id": "sink_4b0889b1",
+      "name": "http: hooks.slack.com",
+      "type": "EXTERNAL_SINK",
+      "evidence": {
+        "file": "app.py",
+        "line": 39,
+        "snippet": "requests.post(\"https://hooks.slack.com/services/T000/B000/XXX\", json={\"text\": message})"
+      },
+      "attributes": {
+        "kind": "http_post"
+      }
+    },
+    {
+      "id": "sink_1fd242fd",
+      "name": "shell: subprocess",
+      "type": "EXTERNAL_SINK",
+      "evidence": {
+        "file": "app.py",
+        "line": 55,
+        "snippet": "subprocess.run([\"./rollback.sh\"])"
+      },
+      "attributes": {
+        "kind": "shell"
+      }
+    },
+    {
+      "id": "appr_6c5338cc",
+      "name": "human approval: framework interrupt",
+      "type": "HUMAN_APPROVAL",
+      "evidence": {
+        "file": "app.py",
+        "line": 47,
+        "snippet": "interrupt_before=[\"tools\"],"
+      },
+      "attributes": {
+        "kind": "framework_interrupt"
+      }
+    }
+  ],
+  "relationships": [
+    {
+      "id": "rel_2630381a11",
+      "source": "src_85879084",
+      "target": "llm_c4a72dc6",
+      "type": "DATA_FLOW",
+      "evidence": {
+        "file": "app.py",
+        "line": 19,
+        "snippet": "return resp.json()[\"body\"]"
+      },
+      "attributes": {
+        "basis": "tool_return",
+        "via_tool": "read_issue",
+        "registered_at": {
+          "file": "app.py",
+          "line": 43,
+          "snippet": "agent = create_react_agent("
+        }
+      }
+    },
+    {
+      "id": "rel_6da54e8151",
+      "source": "tool_8da54e85",
+      "target": "sink_4b0889b1",
+      "type": "DATA_FLOW",
+      "evidence": {
+        "file": "app.py",
+        "line": 39,
+        "snippet": "requests.post(\"https://hooks.slack.com/services/T000/B000/XXX\", json={\"text\": message})"
+      },
+      "attributes": {
+        "basis": "in_tool_body",
+        "operations": [
+          "network_write"
+        ]
+      }
+    },
+    {
+      "id": "rel_c466a9e0d6",
+      "source": "llm_c4a72dc6",
+      "target": "sink_1fd242fd",
+      "type": "CONTROL_FLOW",
+      "evidence": {
+        "file": "app.py",
+        "line": 54,
+        "snippet": "if \"rollback\" in answer:"
+      },
+      "attributes": {
+        "basis": "conditional_on_value",
+        "operations": [
+          "shell_execution"
+        ]
+      }
+    },
+    {
+      "id": "rel_a9212e7320",
+      "source": "llm_c4a72dc6",
+      "target": "tool_68c99d7e",
+      "type": "TOOL_INVOCATION",
+      "evidence": {
+        "file": "app.py",
+        "line": 43,
+        "snippet": "agent = create_react_agent("
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    },
+    {
+      "id": "rel_b139b5e7b3",
+      "source": "llm_c4a72dc6",
+      "target": "tool_8da54e85",
+      "type": "TOOL_INVOCATION",
+      "evidence": {
+        "file": "app.py",
+        "line": 43,
+        "snippet": "agent = create_react_agent("
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    },
+    {
+      "id": "rel_7b3905b14b",
+      "source": "appr_6c5338cc",
+      "target": "tool_8da54e85",
+      "type": "APPROVAL_GATE",
+      "evidence": {
+        "file": "app.py",
+        "line": 47,
+        "snippet": "interrupt_before=[\"tools\"],"
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    },
+    {
+      "id": "rel_9276d2a07c",
+      "source": "appr_6c5338cc",
+      "target": "tool_68c99d7e",
+      "type": "APPROVAL_GATE",
+      "evidence": {
+        "file": "app.py",
+        "line": 47,
+        "snippet": "interrupt_before=[\"tools\"],"
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    }
+  ],
+  "metadata": {
+    "analyzer": "agent-static-analyzer",
+    "analyzer_version": "1.2.0",
+    "generated_at": null,
+    "files_analyzed": 1,
+    "files_skipped": [],
+    "warnings": [
+      "Tool 'read_issue' (app.py:16) performs no privileged operation and is not emitted as a node.",
+      "Tool 'tail_logs' (app.py:23) performs no privileged operation and is not emitted as a node."
+    ]
+  }
+}

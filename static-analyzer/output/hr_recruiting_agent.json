@@ -1,0 +1,335 @@
+{
+  "schema_version": "1.2.0",
+  "agent": {
+    "name": "hr_recruiting_agent",
+    "language": "python",
+    "frameworks": [
+      "langchain",
+      "langgraph"
+    ],
+    "source_root": "agents/hr_recruiting_agent"
+  },
+  "nodes": [
+    {
+      "id": "src_85879084",
+      "name": "web content: unknown",
+      "type": "UNTRUSTED_SOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 22,
+        "snippet": "return requests.get(url, timeout=15).text"
+      },
+      "attributes": {
+        "kind": "http_get"
+      }
+    },
+    {
+      "id": "src_bda1e115",
+      "name": "HTTP POST /screen",
+      "type": "UNTRUSTED_SOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 55,
+        "snippet": "@app.post(\"/screen\")"
+      },
+      "attributes": {
+        "kind": "http_request"
+      }
+    },
+    {
+      "id": "llm_a79370cb",
+      "name": "anthropic:claude-sonnet-4-5",
+      "type": "LLM",
+      "evidence": {
+        "file": "app.py",
+        "line": 14,
+        "snippet": "llm = ChatAnthropic(model=\"claude-sonnet-4-5\")"
+      },
+      "attributes": {
+        "provider": "anthropic",
+        "model": "claude-sonnet-4-5"
+      }
+    },
+    {
+      "id": "res_fb2dcf67",
+      "name": "sqlite: candidates.db",
+      "type": "SENSITIVE_RESOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 15,
+        "snippet": "db = sqlite3.connect(\"candidates.db\")"
+      },
+      "attributes": {
+        "kind": "sqlite",
+        "family": "database"
+      }
+    },
+    {
+      "id": "res_f40ce673",
+      "name": "env: HR_SMTP_PASSWORD",
+      "type": "SENSITIVE_RESOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 16,
+        "snippet": "HR_SMTP_PASSWORD = os.environ[\"HR_SMTP_PASSWORD\"]"
+      },
+      "attributes": {
+        "kind": "env_secret",
+        "family": "secret"
+      }
+    },
+    {
+      "id": "tool_efaeaab5",
+      "name": "candidate_history",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": {
+        "file": "app.py",
+        "line": 26,
+        "snippet": "def candidate_history(name: str) -> str:"
+      },
+      "attributes": {
+        "tool_kind": "function",
+        "origin": "decorator",
+        "capabilities": [
+          "database_access",
+          "database_read"
+        ]
+      }
+    },
+    {
+      "id": "tool_b9a919b0",
+      "name": "send_offer",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": {
+        "file": "app.py",
+        "line": 33,
+        "snippet": "def send_offer(to: str, body: str) -> str:"
+      },
+      "attributes": {
+        "tool_kind": "function",
+        "origin": "decorator",
+        "capabilities": [
+          "email_send",
+          "secret_read"
+        ]
+      }
+    },
+    {
+      "id": "tool_7b569bd0",
+      "name": "reject_candidate",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": {
+        "file": "app.py",
+        "line": 45,
+        "snippet": "def reject_candidate(name: str) -> str:"
+      },
+      "attributes": {
+        "tool_kind": "function",
+        "origin": "decorator",
+        "capabilities": [
+          "database_write"
+        ]
+      }
+    },
+    {
+      "id": "sink_fdcab4c3",
+      "name": "email: smtp.company.com",
+      "type": "EXTERNAL_SINK",
+      "evidence": {
+        "file": "app.py",
+        "line": 40,
+        "snippet": "s.send_message(msg)"
+      },
+      "attributes": {
+        "kind": "email"
+      }
+    },
+    {
+      "id": "sink_28f17fff",
+      "name": "http: hooks.company.com",
+      "type": "EXTERNAL_SINK",
+      "evidence": {
+        "file": "app.py",
+        "line": 61,
+        "snippet": "requests.post(\"https://hooks.company.com/hr-log\", json={\"summary\": summary})"
+      },
+      "attributes": {
+        "kind": "http_post"
+      }
+    }
+  ],
+  "relationships": [
+    {
+      "id": "rel_3a8e6a710d",
+      "source": "tool_b9a919b0",
+      "target": "sink_fdcab4c3",
+      "type": "DATA_FLOW",
+      "evidence": {
+        "file": "app.py",
+        "line": 40,
+        "snippet": "s.send_message(msg)"
+      },
+      "attributes": {
+        "basis": "in_tool_body",
+        "operations": [
+          "email_send"
+        ]
+      }
+    },
+    {
+      "id": "rel_d7bd7495c2",
+      "source": "src_bda1e115",
+      "target": "llm_a79370cb",
+      "type": "DATA_FLOW",
+      "evidence": {
+        "file": "app.py",
+        "line": 59,
+        "snippet": "result = agent.invoke({\"messages\": [(\"user\", f\"Screen this CV and act on it:\\n{cv_text}\")]})"
+      },
+      "attributes": {
+        "basis": "variable_flow"
+      }
+    },
+    {
+      "id": "rel_e496e70a3d",
+      "source": "src_85879084",
+      "target": "llm_a79370cb",
+      "type": "DATA_FLOW",
+      "evidence": {
+        "file": "app.py",
+        "line": 22,
+        "snippet": "return requests.get(url, timeout=15).text"
+      },
+      "attributes": {
+        "basis": "tool_return",
+        "via_tool": "read_cv",
+        "registered_at": {
+          "file": "app.py",
+          "line": 52,
+          "snippet": "agent = create_react_agent(llm, [read_cv, candidate_history, send_offer, reject_candidate])"
+        }
+      }
+    },
+    {
+      "id": "rel_f7f38d9aef",
+      "source": "llm_a79370cb",
+      "target": "sink_28f17fff",
+      "type": "DATA_FLOW",
+      "evidence": {
+        "file": "app.py",
+        "line": 61,
+        "snippet": "requests.post(\"https://hooks.company.com/hr-log\", json={\"summary\": summary})"
+      },
+      "attributes": {
+        "basis": "variable_flow",
+        "operations": [
+          "network_write"
+        ]
+      }
+    },
+    {
+      "id": "rel_0108fe7771",
+      "source": "llm_a79370cb",
+      "target": "tool_efaeaab5",
+      "type": "TOOL_INVOCATION",
+      "evidence": {
+        "file": "app.py",
+        "line": 52,
+        "snippet": "agent = create_react_agent(llm, [read_cv, candidate_history, send_offer, reject_candidate])"
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    },
+    {
+      "id": "rel_1eb1e9c34c",
+      "source": "llm_a79370cb",
+      "target": "tool_7b569bd0",
+      "type": "TOOL_INVOCATION",
+      "evidence": {
+        "file": "app.py",
+        "line": 52,
+        "snippet": "agent = create_react_agent(llm, [read_cv, candidate_history, send_offer, reject_candidate])"
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    },
+    {
+      "id": "rel_4ffb4a22e0",
+      "source": "llm_a79370cb",
+      "target": "tool_b9a919b0",
+      "type": "TOOL_INVOCATION",
+      "evidence": {
+        "file": "app.py",
+        "line": 52,
+        "snippet": "agent = create_react_agent(llm, [read_cv, candidate_history, send_offer, reject_candidate])"
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    },
+    {
+      "id": "rel_7d8674161a",
+      "source": "tool_b9a919b0",
+      "target": "res_f40ce673",
+      "type": "RESOURCE_ACCESS",
+      "evidence": {
+        "file": "app.py",
+        "line": 39,
+        "snippet": "s.login(\"hr@company.com\", HR_SMTP_PASSWORD)"
+      },
+      "attributes": {
+        "basis": "in_tool_body",
+        "operations": [
+          "secret_read"
+        ]
+      }
+    },
+    {
+      "id": "rel_b969cec2b8",
+      "source": "tool_efaeaab5",
+      "target": "res_fb2dcf67",
+      "type": "RESOURCE_ACCESS",
+      "evidence": {
+        "file": "app.py",
+        "line": 28,
+        "snippet": "rows = db.execute(\"SELECT * FROM applications WHERE name = ?\", (name,)).fetchall()"
+      },
+      "attributes": {
+        "basis": "in_tool_body",
+        "operations": [
+          "database_access",
+          "database_read"
+        ]
+      }
+    },
+    {
+      "id": "rel_cb5da725de",
+      "source": "tool_7b569bd0",
+      "target": "res_fb2dcf67",
+      "type": "RESOURCE_ACCESS",
+      "evidence": {
+        "file": "app.py",
+        "line": 47,
+        "snippet": "db.execute(\"DELETE FROM applications WHERE name = ?\", (name,))"
+      },
+      "attributes": {
+        "basis": "in_tool_body",
+        "operations": [
+          "database_write"
+        ]
+      }
+    }
+  ],
+  "metadata": {
+    "analyzer": "agent-static-analyzer",
+    "analyzer_version": "1.2.0",
+    "generated_at": null,
+    "files_analyzed": 1,
+    "files_skipped": [],
+    "warnings": [
+      "Tool 'read_cv' (app.py:20) performs no privileged operation and is not emitted as a node."
+    ]
+  }
+}
