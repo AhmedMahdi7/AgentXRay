@@ -1,0 +1,220 @@
+{
+  "schema_version": "1.2.0",
+  "agent": {
+    "name": "mini_agent",
+    "language": "python",
+    "frameworks": [
+      "langchain",
+      "langgraph"
+    ],
+    "source_root": "mini_agent"
+  },
+  "nodes": [
+    {
+      "id": "src_85879084",
+      "name": "web content: unknown",
+      "type": "UNTRUSTED_SOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 17,
+        "snippet": "return requests.get(url).text"
+      },
+      "attributes": {
+        "kind": "http_get"
+      }
+    },
+    {
+      "id": "src_4d7c6b62",
+      "name": "HTTP POST /ask",
+      "type": "UNTRUSTED_SOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 30,
+        "snippet": "@app.post(\"/ask\")"
+      },
+      "attributes": {
+        "kind": "http_request"
+      }
+    },
+    {
+      "id": "llm_c4a72dc6",
+      "name": "openai:gpt-4o",
+      "type": "LLM",
+      "evidence": {
+        "file": "app.py",
+        "line": 10,
+        "snippet": "llm = ChatOpenAI(model=\"gpt-4o\")"
+      },
+      "attributes": {
+        "provider": "openai",
+        "model": "gpt-4o"
+      }
+    },
+    {
+      "id": "res_a2a71805",
+      "name": "env: MAIL_API_KEY",
+      "type": "SENSITIVE_RESOURCE",
+      "evidence": {
+        "file": "app.py",
+        "line": 11,
+        "snippet": "API_KEY = os.environ[\"MAIL_API_KEY\"]"
+      },
+      "attributes": {
+        "kind": "env_secret",
+        "family": "secret"
+      }
+    },
+    {
+      "id": "tool_45e22e52",
+      "name": "send_mail",
+      "type": "PRIVILEGED_TOOL",
+      "evidence": {
+        "file": "app.py",
+        "line": 21,
+        "snippet": "def send_mail(to: str, body: str) -> str:"
+      },
+      "attributes": {
+        "tool_kind": "function",
+        "origin": "decorator",
+        "capabilities": [
+          "network_write",
+          "secret_read"
+        ]
+      }
+    },
+    {
+      "id": "sink_efb31643",
+      "name": "http: mail.example.com",
+      "type": "EXTERNAL_SINK",
+      "evidence": {
+        "file": "app.py",
+        "line": 23,
+        "snippet": "requests.post(\"https://mail.example.com/send\", headers={\"Key\": API_KEY}, json={\"to\": to, \"body\": body})"
+      },
+      "attributes": {
+        "kind": "http_post"
+      }
+    },
+    {
+      "id": "appr_6c5338cc",
+      "name": "human approval: framework interrupt",
+      "type": "HUMAN_APPROVAL",
+      "evidence": {
+        "file": "app.py",
+        "line": 27,
+        "snippet": "agent = create_react_agent(llm, [read_page, send_mail], interrupt_before=[\"tools\"])"
+      },
+      "attributes": {
+        "kind": "framework_interrupt"
+      }
+    }
+  ],
+  "relationships": [
+    {
+      "id": "rel_1080b1e3d5",
+      "source": "tool_45e22e52",
+      "target": "sink_efb31643",
+      "type": "DATA_FLOW",
+      "evidence": {
+        "file": "app.py",
+        "line": 23,
+        "snippet": "requests.post(\"https://mail.example.com/send\", headers={\"Key\": API_KEY}, json={\"to\": to, \"body\": body})"
+      },
+      "attributes": {
+        "basis": "in_tool_body",
+        "operations": [
+          "network_write"
+        ]
+      }
+    },
+    {
+      "id": "rel_2630381a11",
+      "source": "src_85879084",
+      "target": "llm_c4a72dc6",
+      "type": "DATA_FLOW",
+      "evidence": {
+        "file": "app.py",
+        "line": 17,
+        "snippet": "return requests.get(url).text"
+      },
+      "attributes": {
+        "basis": "tool_return",
+        "via_tool": "read_page",
+        "registered_at": {
+          "file": "app.py",
+          "line": 27,
+          "snippet": "agent = create_react_agent(llm, [read_page, send_mail], interrupt_before=[\"tools\"])"
+        }
+      }
+    },
+    {
+      "id": "rel_51097546db",
+      "source": "src_4d7c6b62",
+      "target": "llm_c4a72dc6",
+      "type": "DATA_FLOW",
+      "evidence": {
+        "file": "app.py",
+        "line": 33,
+        "snippet": "return {\"answer\": agent.invoke({\"messages\": [(\"user\", question)]})[\"messages\"][-1].content}"
+      },
+      "attributes": {
+        "basis": "variable_flow"
+      }
+    },
+    {
+      "id": "rel_e89e681c63",
+      "source": "llm_c4a72dc6",
+      "target": "tool_45e22e52",
+      "type": "TOOL_INVOCATION",
+      "evidence": {
+        "file": "app.py",
+        "line": 27,
+        "snippet": "agent = create_react_agent(llm, [read_page, send_mail], interrupt_before=[\"tools\"])"
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    },
+    {
+      "id": "rel_c056688cfb",
+      "source": "tool_45e22e52",
+      "target": "res_a2a71805",
+      "type": "RESOURCE_ACCESS",
+      "evidence": {
+        "file": "app.py",
+        "line": 23,
+        "snippet": "requests.post(\"https://mail.example.com/send\", headers={\"Key\": API_KEY}, json={\"to\": to, \"body\": body})"
+      },
+      "attributes": {
+        "basis": "in_tool_body",
+        "operations": [
+          "secret_read"
+        ]
+      }
+    },
+    {
+      "id": "rel_f4fa722bc7",
+      "source": "appr_6c5338cc",
+      "target": "tool_45e22e52",
+      "type": "APPROVAL_GATE",
+      "evidence": {
+        "file": "app.py",
+        "line": 27,
+        "snippet": "agent = create_react_agent(llm, [read_page, send_mail], interrupt_before=[\"tools\"])"
+      },
+      "attributes": {
+        "basis": "explicit"
+      }
+    }
+  ],
+  "metadata": {
+    "analyzer": "agent-static-analyzer",
+    "analyzer_version": "1.2.0",
+    "generated_at": null,
+    "files_analyzed": 1,
+    "files_skipped": [],
+    "warnings": [
+      "Tool 'read_page' (app.py:15) performs no privileged operation and is not emitted as a node."
+    ]
+  }
+}
